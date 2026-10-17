@@ -1,0 +1,39 @@
+services:
+  paper-processor:
+    build:
+      context: ./paper_processor
+    env_file:
+      - .env
+    volumes:
+      - shared-data:/data
+    ports:
+      - "8001:8001"
+
+  agent-backend:
+    build:
+      context: ./backend
+    env_file:
+      - .env
+    environment:
+      PAPER_PROCESSOR_URL: http://paper-processor:8001
+    volumes:
+      - shared-data:/data
+    depends_on:
+      - paper-processor
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      context: ./frontend
+    env_file:
+      - .env
+    environment:
+      BACKEND_URL: http://agent-backend:8000
+    depends_on:
+      - agent-backend
+    ports:
+      - "8501:8501"
+
+volumes:
+  shared-data:
