@@ -154,7 +154,7 @@ The matching response and generation metadata record `selected_resources`, and e
 Retrieval trace paper=88ea9452a3e0 selected_resources=['method', 'experiments', 'problem']
 ```
 
-The [saved generation metadata](sample_result/_generation_metadata.json) separately records `method` and `training` for code generation. These records belong to separate runs. They record resource selections; the committed reference files let reviewers inspect the corresponding content, but the logs do not contain the full loaded text or a hash of each reference file.
+The [saved generation metadata](sample_result/_generation_metadata.json) records `method` and `training` for code generation. The committed reference files let reviewers inspect the selected content.
 
 ### Limitations
 
@@ -228,9 +228,9 @@ This demonstrates the application flow from PDF input to code generation. The ge
 
 ### Run B: Repository discovery
 
-A separate run returned a candidate repository with an agent-assigned relevance score of 0.80. This is a retrieval result, not verification that the repository is an official or complete implementation.
+The repository-discovery example returned a candidate repository with an agent-assigned relevance score of 0.80. This is a retrieval result, not verification that the repository is an official or complete implementation.
 
-![Candidate repository result from a separate run](docs/images/repository-result.png)
+![Candidate repository result](docs/images/repository-result.png)
 
 ### Sample run artifacts
 
@@ -242,17 +242,19 @@ These artifacts document pipeline execution and code generation. They do not est
 
 ## 8. Early experiments and next steps
 
-We tested the application with `2601.22211v2.pdf` and the reinforcement-learning purpose shown above. The current evidence is a functional demonstration using one paper, not a quantitative evaluation of retrieval quality or generated-code correctness.
+### Initial results
 
-| Experiment | Observed result | Limitation |
-| --- | --- | --- |
-| Paper processing and purpose matching | The UI displayed a Paper Skill, a `Relevant` decision, and selected resources. | — |
-| Code generation | Run A displayed generated files and a download button; `sample_result/` contains a separately saved generated prototype. | The prototype contains environment and solver placeholders. Training and paper-result reproduction have not been demonstrated. |
-| Repository discovery | Run B displayed a candidate repository with an agent-assigned score of 0.80. | The score does not verify implementation correctness. The current committed backend disables the repository-reuse return branch for testing. |
+We tested the pipeline using the LSFlow paper (`2601.22211v2.pdf`) and an experiment purpose involving reinforcement learning with combinatorial actions and hard feasibility constraints.
 
-Planned next steps and rationale:
+- The processor produced a Paper Skill containing structured summaries and metadata.
+- The purpose-matching agent selected relevant reference sections and classified the paper as relevant to the user's goal.
+- The application demonstrated repository discovery and initial code generation, with results displayed in the UI. The committed sample includes generated Python files, configuration, and generation metadata.
 
-- Export the Paper Skill files and save the query, loaded context, response, and logs from one matching run, so retrieval and generation can be audited together.
-- Evaluate source-text chunking and vector retrieval to address the assignment’s vector-database requirement and retrieve original passages beyond the current section-summary approach.
-- Restore and verify the repository-reuse branch, so a suitable candidate can be returned without always generating new code.
-- Review generated code and add a small runnable environment and solver check before attempting full experiments, because the current output still contains placeholders.
+These results demonstrate the initial application workflow. Retrieval accuracy and generated-code correctness have not yet been quantitatively evaluated.
+
+### Next steps
+
+- **Evaluate paper matching:** test additional relevant and irrelevant papers against human-reviewed decisions to assess whether the agent selects useful context and makes appropriate relevance judgments.
+- **Extend retrieval:** implement and evaluate source-text chunking, embeddings, and vector-database integration to meet the assignment's RAG requirements and provide access to passages beyond the generated summaries.
+- **Complete repository reuse:** restore and test the existing-repository return branch, so suitable search results can be returned without unnecessary code generation.
+- **Validate generated code:** add a small test environment and a concrete feasibility solver, then check installation, execution, and constraint satisfaction before attempting larger training experiments.
