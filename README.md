@@ -82,7 +82,16 @@ PDFs + experiment purpose (Streamlit, port 8501)
 
 The processor and backend share a Docker volume mounted at `/data`, which stores PDFs, Paper Skills, and generated files. Retrieval currently loads LLM-selected section summary files; it does not use a vector database. The repository reuse branch is currently disabled for testing, so relevant papers proceed to code generation after repository ranking. Generated code is not automatically executed.
 
-## 4. Run the application
+## 4. Data versioning
+
+- Paper ID is the first 12 hexadecimal characters of the PDF's SHA-256 hash. Identical PDF content produces the same ID.
+- Each Paper Skill's `manifest.json` records `source_sha256`, `schema_version` (`paper-skill-v1`), `parser` (`PyMuPDF`), `openai_model`, and `created_at`.
+- `paper-processor` receives uploaded PDFs, saves them to `/data/uploads/<paper_id>.pdf`, and writes Paper Skills to `/data/skills/<paper_id>/`.
+- `agent-backend` reads the shared `paper-skill-v1` artifacts and writes generated code to `/data/generated/<run_id>/`. Its `_generation_metadata.json` records input paper IDs, selected resources, and the model.
+- `frontend` keeps results in session memory and does not persist dataset files.
+- Existing Paper Skills are reused for identical PDFs. Changes to the model or prompts do not automatically invalidate this cache.
+
+## 5. Run the application
 
 1. Open http://localhost:8501.
 2. Enter the experiment purpose.
@@ -119,3 +128,45 @@ Stop the application while preserving stored data:
 ```bash
 docker compose down
 ```
+
+## 6. Running instances and example
+
+The application runs locally in three Docker containers. The screenshot below shows all three services with an `Up` status.
+
+![Running Docker containers](docs/images/running-containers.png)
+
+### Sample input
+
+- Paper: [Latent Spherical Flow Policy for Reinforcement Learning with Combinatorial Actions](https://arxiv.org/abs/2601.22211).
+- Version used: [arXiv:2601.22211v2](https://arxiv.org/abs/2601.22211v2), uploaded as `2601.22211v2.pdf`.
+- Experiment purpose:
+
+> I want to develop a reinforcement learning method for sequential decision-making problems with combinatorial action spaces and hard feasibility constraints.
+
+![PDF upload and experiment purpose](docs/images/demo-input.png)
+
+### Run A: Code generation
+
+The application created Paper Skills and judged the paper relevant. Agent 2 selected the `method`, `experiments`, and `results` resources. The final output listed generated files and provided a codebase download button.
+
+![Generated Paper Skills](docs/images/paper-skills.png)
+
+![Purpose matching and selected resources](docs/images/purpose-matching.png)
+
+![Generated codebase result](docs/images/generated-code.png)
+
+This demonstrates the application flow from PDF input to code generation. The generated output includes assumptions and TODOs, including supplying an environment and combinatorial solver. It does not demonstrate successful training or reproduction of the paper's results. The tested code version had the repository-reuse return branch disabled, so the generation screen's message does not establish that no suitable repository existed.
+
+### Run B: Repository discovery
+
+A separate run returned a candidate repository with an agent-assigned relevance score of 0.80. This is a retrieval result, not verification that the repository is an official or complete implementation.
+
+![Candidate repository result from a separate run](docs/images/repository-result.png)
+
+### Sample run artifacts
+
+- [Pipeline execution log](docs/sample_run.log): execution records from a sample pipeline run.
+- [Generated code and configuration](sample_result/): the sample codebase produced by the pipeline.
+- [Generation metadata](sample_result/_generation_metadata.json): the run ID, timestamp, experiment purpose, input paper IDs, selected resources, model, assumptions, and generated file list.
+
+These artifacts document pipeline execution and code generation. They do not establish successful training or reproduction of the paper's results.
