@@ -91,7 +91,76 @@ The processor and backend share a Docker volume mounted at `/data`, which stores
 - `frontend` keeps results in session memory and does not persist dataset files.
 - Existing Paper Skills are reused for identical PDFs. Changes to the model or prompts do not automatically invalidate this cache.
 
-## 5. Run the application
+## 5. Retrieval design
+
+Each paper becomes a **Paper Skill**, a self-describing package written by the processor to `/data/skills/<paper_id>/`:
+
+```text
+/data/skills/88ea9452a3e0/
+├── SKILL.md          discovery card: description, summary, tags, resource list
+├── manifest.json     structured metadata (see section 4)
+└── references/       section summaries available for selective loading
+    ├── abstract.md
+    ├── method.md
+    ├── experiments.md
+    └── ...
+```
+
+A committed example is available in [skills/88ea9452a3e0/](skills/88ea9452a3e0/), including its [SKILL.md](skills/88ea9452a3e0/SKILL.md), [manifest](skills/88ea9452a3e0/manifest.json), and [reference files](skills/88ea9452a3e0/references/). This directory is an exported sample; the running services read `/data/skills/` in the shared Docker volume.
+
+### Fixed semantic schema
+
+`paper_processor/src/main.py` defines eleven sections:
+
+```text
+abstract, introduction, problem, method, architecture, data,
+training, experiments, results, implementation, limitations
+```
+
+The model is instructed to map content by meaning rather than heading text, and to return an empty string for unsupported sections. Empty sections are omitted from `available_resources`. These instructions aim to avoid invented details, but the generated summaries still require review.
+
+### Progressive resource loading
+
+```text
+Discover   inspect manifest-derived descriptions, summaries, capability tags,
+           and available resource names
+    ↓
+Select     choose named resources needed for the current purpose
+    ↓
+Use        read only the selected reference files and judge relevance
+           or generate code
+```
+
+`backend/src/skills.py` provides `discovery_view()` and `load_resources()`. The runtime discovery view is constructed from `manifest.json`; agents do not parse `SKILL.md`. Resource loading is restricted to names listed in the manifest:
+
+```python
+allowed = set(manifest.get("available_resources", []))
+for name in names:
+    if name not in allowed:
+        continue
+```
+
+`PurposeMatchingAgent.select_resources()` selects context before judging relevance. Papers judged relevant or partially relevant proceed to the code stage, where `CodeAgent.select_generation_resources()` selects generation context. Each selector provides a deterministic fallback when its filtered selection is empty; this does not recover from API errors or all malformed responses.
+
+### Why there is no vector database
+
+For this milestone, each paper has at most eleven named summary resources. We chose explicit resource selection to make context use inspectable without adding an embedding index. This is a design rationale, not a measured accuracy advantage over vector retrieval.
+
+### Auditability
+
+The matching response and generation metadata record `selected_resources`, and each selector logs its chosen resource names. For example:
+
+```text
+Retrieval trace paper=88ea9452a3e0 selected_resources=['method', 'experiments', 'problem']
+```
+
+The [saved generation metadata](sample_result/_generation_metadata.json) separately records `method` and `training` for code generation. These records belong to separate runs. They record resource selections; the committed reference files let reviewers inspect the corresponding content, but the logs do not contain the full loaded text or a hash of each reference file.
+
+### Limitations
+
+Selection is not re-planned if later reasoning finds context insufficient. The processor summarizes only the first 120,000 characters of extracted PDF text, so downstream context is limited by truncation and summary quality rather than direct access to the complete original paper. No quantitative retrieval-quality or token-savings evaluation is included in this milestone.
+
+## 6. Run the application
 
 1. Open http://localhost:8501.
 2. Enter the experiment purpose.
@@ -129,7 +198,7 @@ Stop the application while preserving stored data:
 docker compose down
 ```
 
-## 6. Running instances and example
+## 7. Running instances and example
 
 The application runs locally in three Docker containers. The screenshot below shows all three services with an `Up` status.
 
@@ -170,3 +239,20 @@ A separate run returned a candidate repository with an agent-assigned relevance 
 - [Generation metadata](sample_result/_generation_metadata.json): the run ID, timestamp, experiment purpose, input paper IDs, selected resources, model, assumptions, and generated file list.
 
 These artifacts document pipeline execution and code generation. They do not establish successful training or reproduction of the paper's results.
+
+## 8. Early experiments and next steps
+
+We tested the application with `2601.22211v2.pdf` and the reinforcement-learning purpose shown above. The current evidence is a functional demonstration using one paper, not a quantitative evaluation of retrieval quality or generated-code correctness.
+
+| Experiment | Observed result | Limitation |
+| --- | --- | --- |
+| Paper processing and purpose matching | The UI displayed a Paper Skill, a `Relevant` decision, and selected resources. | — |
+| Code generation | Run A displayed generated files and a download button; `sample_result/` contains a separately saved generated prototype. | The prototype contains environment and solver placeholders. Training and paper-result reproduction have not been demonstrated. |
+| Repository discovery | Run B displayed a candidate repository with an agent-assigned score of 0.80. | The score does not verify implementation correctness. The current committed backend disables the repository-reuse return branch for testing. |
+
+Planned next steps and rationale:
+
+- Export the Paper Skill files and save the query, loaded context, response, and logs from one matching run, so retrieval and generation can be audited together.
+- Evaluate source-text chunking and vector retrieval to address the assignment’s vector-database requirement and retrieve original passages beyond the current section-summary approach.
+- Restore and verify the repository-reuse branch, so a suitable candidate can be returned without always generating new code.
+- Review generated code and add a small runnable environment and solver check before attempting full experiments, because the current output still contains placeholders.
