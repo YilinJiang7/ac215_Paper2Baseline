@@ -11,7 +11,7 @@ Internet access and an OpenAI API key with available API quota are required. A G
 Clone the Milestone 2 branch:
 
 ```bash
-git clone --branch milestone2 --single-branch https://github.com/YilinJiang7/ac215.git ac215-milestone2
+git clone --branch milestone2 --single-branch https://github.com/YilinJiang7/ac215_Paper2Baseline.git ac215-milestone2
 cd ac215-milestone2
 ```
 
@@ -269,5 +269,7 @@ The original Paper2Baseline design shows three stages: submitting a paper and pr
 ### Milestone 2 implementation
 
 The current Paper2Baseline prototype implements paper upload, experiment-purpose input, Paper Skill creation, relevance assessment, and code discovery/generation in a single Streamlit interface connected to the backend API. Section 7 shows the running interface and example results.
+
+The front end runs as its own container and communicates with the back end over HTTP rather than in-process calls. The Streamlit app (port 8501) posts the experiment purpose and uploaded PDFs to `agent-backend` (port 8000); `agent-backend` calls `paper-processor` (port 8001) once per PDF, and the two services exchange artifacts through the shared `/data` volume rather than through request bodies. [Section 2](#2-container-build-and-startup) gives the container boundaries and [Section 3](#3-pipeline) the full request path.
 
 Compared with the original wireframe, the milestone implementation combines submission and results into one page and exposes selected resources to make the agent workflow inspectable. Queued job tracking, compute-budget controls, execution validation, and reported-versus-reproduced metric comparisons remain planned features rather than implemented functionality.
