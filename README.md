@@ -255,6 +255,5 @@ These results demonstrate the initial application workflow. Retrieval accuracy a
 ### Next steps
 
 - **Evaluate paper matching:** test additional relevant and irrelevant papers against human-reviewed decisions to assess whether the agent selects useful context and makes appropriate relevance judgments.
-- **Extend retrieval:** implement and evaluate source-text chunking, embeddings, and vector-database integration to meet the assignment's RAG requirements and provide access to passages beyond the generated summaries.
-- **Complete repository reuse:** restore and test the existing-repository return branch, so suitable search results can be returned without unnecessary code generation.
 - **Validate generated code:** add a small test environment and a concrete feasibility solver, then check installation, execution, and constraint satisfaction before attempting larger training experiments.
+- **Explore fine-tuning:** investigate whether fine-tuning on curated paper-analysis examples can improve extraction and relevance assessment.
