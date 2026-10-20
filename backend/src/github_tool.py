@@ -14,7 +14,7 @@ def _headers() -> dict[str, str]:
     headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "paper2code-milestone2",
+        "User-Agent": "paper2baseline-milestone2",
     }
     token = os.getenv("GITHUB_TOKEN")
     if token:

@@ -1,6 +1,6 @@
-# Paper2Code — Milestone 2
+# Paper2Baseline — Milestone 2
 
-Paper2Code accepts research PDFs and an experiment purpose, creates structured Paper Skills, assesses paper relevance, and generates an initial codebase.
+Paper2Baseline accepts research PDFs and an experiment purpose, creates structured Paper Skills, assesses paper relevance, and generates an initial codebase.
 
 ## 1. Environment setup
 
@@ -257,3 +257,17 @@ These results demonstrate the initial application workflow. Retrieval accuracy a
 - **Evaluate paper matching:** test additional relevant and irrelevant papers against human-reviewed decisions to assess whether the agent selects useful context and makes appropriate relevance judgments.
 - **Validate generated code:** add a small test environment and a concrete feasibility solver, then check installation, execution, and constraint satisfaction before attempting larger training experiments.
 - **Explore fine-tuning:** investigate whether fine-tuning on curated paper-analysis examples can improve extraction and relevance assessment.
+
+## 9. Application wireframe and working prototype
+
+### Milestone 1 wireframe
+
+The original Paper2Baseline design shows three stages: submitting a paper and project requirements, tracking job progress, and reviewing results and downloading an implementation package.
+
+![Milestone 1 application wireframe](docs/images/milestone1-wireframe.png)
+
+### Milestone 2 implementation
+
+The current Paper2Baseline prototype implements paper upload, experiment-purpose input, Paper Skill creation, relevance assessment, and code discovery/generation in a single Streamlit interface connected to the backend API. Section 7 shows the running interface and example results.
+
+Compared with the original wireframe, the milestone implementation combines submission and results into one page and exposes selected resources to make the agent workflow inspectable. Queued job tracking, compute-budget controls, execution validation, and reported-versus-reproduced metric comparisons remain planned features rather than implemented functionality.

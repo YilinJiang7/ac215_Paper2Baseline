@@ -6,8 +6,8 @@ import streamlit as st
 
 BACKEND_URL = os.getenv("BACKEND_URL", "http://agent-backend:8000")
 
-st.set_page_config(page_title="Paper2Code", layout="wide")
-st.title("Paper2Code")
+st.set_page_config(page_title="Paper2Baseline", layout="wide")
+st.title("Paper2Baseline")
 st.caption(
     "Upload papers, describe the experiment purpose, create Paper Skills, "
     "match papers to the purpose, then find or generate an initial codebase."

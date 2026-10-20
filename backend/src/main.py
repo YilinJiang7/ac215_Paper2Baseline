@@ -19,7 +19,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Paper2Code Agent Backend", version="0.1.0")
+app = FastAPI(title="Paper2Baseline Agent Backend", version="0.1.0")
 PROCESSOR_URL = os.getenv("PAPER_PROCESSOR_URL", "http://paper-processor:8001")
 
 

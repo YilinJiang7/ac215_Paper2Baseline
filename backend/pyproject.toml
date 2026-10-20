@@ -1,5 +1,5 @@
 [project]
-name = "paper2code-backend"
+name = "paper2baseline-backend"
 version = "0.1.0"
 description = "Agent harness, purpose matching, GitHub search, and code generation"
 requires-python = ">=3.11"
