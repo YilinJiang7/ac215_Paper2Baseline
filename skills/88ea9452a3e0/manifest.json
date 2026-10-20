@@ -1,0 +1,85 @@
+{
+  "paper_id": "88ea9452a3e0",
+  "title": "Latent Spherical Flow Policy for Reinforcement Learning with Combinatorial Actions",
+  "authors": [
+    "Lingkai Kong",
+    "Anagha Satish",
+    "Hezi Jiang",
+    "Akseli Kangaslahti",
+    "Andrew Ma",
+    "Wenbo Chen",
+    "Mingxiao Song",
+    "Lily Xu",
+    "Milind Tambe"
+  ],
+  "description": "This paper introduces LSFLOW, a novel reinforcement learning method designed for combinatorial action spaces. It leverages a latent spherical flow policy that learns a stochastic policy in a continuous latent space of cost directions, combined with a combinatorial optimization solver to guarantee feasibility of actions. The approach addresses challenges of large, constrained combinatorial action sets by decoupling stochasticity from feasibility and stabilizing learning via a smoothed Bellman operator using von Mises–Fisher kernel smoothing.",
+  "overall_summary": "The paper tackles reinforcement learning in combinatorial action spaces where feasible actions are exponentially large and constrained. Existing methods either embed value functions into solvers or learn deterministic policies, limiting expressiveness and scalability. LSFLOW proposes learning a stochastic policy over a spherical latent space of cost vectors that parameterize linear objectives for a combinatorial solver, which maps latent samples to feasible actions. This approach guarantees feasibility by design and maintains policy expressiveness. To efficiently train, the critic is learned directly in the latent cost space, avoiding repeated solver calls. The solver-induced discontinuities in the value landscape are mitigated by a smoothed Bellman operator using von Mises–Fisher kernel smoothing, which yields stable and smooth learning targets. Empirical results on public combinatorial RL benchmarks and a real-world sexually transmitted infection testing task demonstrate that LSFLOW outperforms state-of-the-art baselines by over 20% on average and is computationally more efficient. Ablations confirm the importance of spherical flow matching and smoothing. The method is robust to solver choice and scales well to larger problem sizes. Limitations include smoothing bias-variance trade-offs and inference-time solver overhead, with future work suggested on adaptive smoothing and solver warm-starting.",
+  "capabilities": [
+    "reinforcement learning",
+    "combinatorial action spaces",
+    "stochastic policy learning",
+    "flow matching",
+    "spherical latent space",
+    "combinatorial optimization solvers",
+    "smoothed Bellman operator",
+    "von Mises–Fisher kernel smoothing",
+    "structured decision making",
+    "public health intervention optimization"
+  ],
+  "method_names": [
+    "Latent Spherical Flow Policy (LSFLOW)",
+    "Spherical Flow Matching",
+    "Smoothed Bellman Operator with von Mises–Fisher Kernel",
+    "Weighted Flow Matching Objective",
+    "Latent Cost-Space Critic"
+  ],
+  "keywords": [
+    "reinforcement learning",
+    "combinatorial optimization",
+    "structured actions",
+    "flow matching",
+    "spherical latent space",
+    "generative policies",
+    "stochastic policies",
+    "smoothed Bellman operator",
+    "von Mises–Fisher kernel",
+    "public health",
+    "STI testing",
+    "graph neural networks"
+  ],
+  "available_resources": [
+    "abstract",
+    "introduction",
+    "problem",
+    "method",
+    "architecture",
+    "data",
+    "training",
+    "experiments",
+    "results",
+    "implementation",
+    "limitations"
+  ],
+  "source_filename": "2601.22211v2.pdf",
+  "source_sha256": "88ea9452a3e03b97e2adf5cbf864789ade0616290ca09ede890eea539475748b",
+  "page_count": 28,
+  "extracted_urls": [
+    "https://github.com/",
+    "https://openreview.net/forum?",
+    "https://openreview",
+    "https://openreview.net/",
+    "https://commons.wikimedia.org/wiki/London_Underground_geographic_maps",
+    "https://github.com/lily-x/combinatorial-rmab",
+    "https://github.com/tumBAIS/Structured-RL",
+    "https://www.icpsr.umich.edu/web/ICPSR/studies/22140"
+  ],
+  "github_urls": [
+    "https://github.com/",
+    "https://github.com/lily-x/combinatorial-rmab",
+    "https://github.com/tumBAIS/Structured-RL"
+  ],
+  "schema_version": "paper-skill-v1",
+  "parser": "PyMuPDF",
+  "openai_model": "gpt-4.1-mini",
+  "created_at": "2026-10-17T15:41:15.023234+00:00"
+}

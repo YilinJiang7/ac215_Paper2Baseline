@@ -1,0 +1,3 @@
+# Limitations
+
+Smoothing introduces a bias-variance trade-off; adaptive or state-dependent smoothing could improve stability without oversmoothing. Solver calls at inference time add computational overhead, common to combinatorial RL methods. Combining latent-space training with learned solver heuristics or warm-starting could reduce runtime. The current policy optimization uses value-weighted flow matching rather than direct maximization through the flow sampler; attempts at direct maximization were unstable. Extending to richer solver interfaces beyond linear objectives is a future direction.

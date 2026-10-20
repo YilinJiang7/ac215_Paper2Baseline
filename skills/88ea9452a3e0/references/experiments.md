@@ -1,0 +1,3 @@
+# Experiments
+
+Experiments on four public combinatorial RL benchmarks show LSFLOW outperforms baselines including random, greedy, DQN-sampling, SEQUOIA, and SRL by 20.6% on average reward and is computationally more efficient. On a real-world STI testing task using contact networks for gonorrhea, HIV, syphilis, and chlamydia, LSFLOW achieves higher detection efficiency, especially in low-to-mid testing budgets. Ablations demonstrate the importance of spherical flow matching and vMF smoothing for performance and stability. Additional experiments show scalability to larger problem sizes and robustness to solver choice.

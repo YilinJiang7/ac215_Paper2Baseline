@@ -1,0 +1,3 @@
+# Training
+
+Training involves sampling latent cost vectors from the spherical flow policy, perturbing them with the vMF kernel, solving for feasible actions, executing in the environment, and storing transitions. The critic is updated by minimizing squared Bellman error with smoothed targets computed by averaging over vMF-perturbed next-step latent samples. The policy is updated by minimizing a weighted spherical flow matching loss, where weights are exponential functions of critic values, implementing a KL-regularized policy improvement. Target networks and replay buffers are used. Hyperparameters include vMF concentration, number of flow steps, learning rates, and smoothing parameters.
