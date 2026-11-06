@@ -1,0 +1,37 @@
+domain,arxiv_id,short_name,title,official_repo,role
+RL,1801.01290,SAC,Soft Actor-Critic: Off-Policy Maximum Entropy Deep Reinforcement Learning with a Stochastic Actor,https://github.com/haarnoja/sac,main
+RL,1802.09477,TD3,Addressing Function Approximation Error in Actor-Critic Methods,https://github.com/sfujim/TD3,main
+RL,2006.04779,CQL,Conservative Q-Learning for Offline Reinforcement Learning,https://github.com/aviralkumar2907/CQL,main
+RL,2106.01345,DecisionTransformer,Decision Transformer: Reinforcement Learning via Sequence Modeling,https://github.com/kzl/decision-transformer,main
+RL,2110.06169,IQL,Offline Reinforcement Learning with Implicit Q-Learning,https://github.com/ikostrikov/implicit_q_learning,main
+RL,2107.09645,DrQ-v2,Mastering Visual Continuous Control: Improved Data-Augmented Reinforcement Learning,https://github.com/facebookresearch/drqv2,main
+RL,2010.02193,DreamerV2,Mastering Atari with Discrete World Models,https://github.com/danijar/dreamerv2,main
+RL,2004.04136,CURL,CURL: Contrastive Unsupervised Representations for Reinforcement Learning,https://github.com/MishaLaskin/curl,main
+RL,2106.06860,TD3+BC,A Minimalist Approach to Offline Reinforcement Learning,https://github.com/sfujim/TD3_BC,main
+RL,2101.05982,REDQ,Randomized Ensembled Double Q-Learning: Learning Fast Without a Model,https://github.com/watchernyu/REDQ,main
+CV,2002.05709,SimCLR,A Simple Framework for Contrastive Learning of Visual Representations,https://github.com/google-research/simclr,main
+CV,1911.05722,MoCo,Momentum Contrast for Unsupervised Visual Representation Learning,https://github.com/facebookresearch/moco,main
+CV,2111.06377,MAE,Masked Autoencoders Are Scalable Vision Learners,https://github.com/facebookresearch/mae,main
+CV,2104.14294,DINO,Emerging Properties in Self-Supervised Vision Transformers,https://github.com/facebookresearch/dino,main
+CV,2201.03545,ConvNeXt,A ConvNet for the 2020s,https://github.com/facebookresearch/ConvNeXt,main
+CV,2103.14030,Swin,Swin Transformer: Hierarchical Vision Transformer using Shifted Windows,https://github.com/microsoft/Swin-Transformer,main
+CV,2005.12872,DETR,End-to-End Object Detection with Transformers,https://github.com/facebookresearch/detr,main
+CV,2011.10566,SimSiam,Exploring Simple Siamese Representation Learning,https://github.com/facebookresearch/simsiam,main
+CV,2006.11239,DDPM,Denoising Diffusion Probabilistic Models,https://github.com/hojonathanho/diffusion,main
+CV,2003.12039,RAFT,RAFT: Recurrent All-Pairs Field Transforms for Optical Flow,https://github.com/princeton-vl/RAFT,main
+NLP,1810.04805,BERT,BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding,https://github.com/google-research/bert,main
+NLP,2106.09685,LoRA,LoRA: Low-Rank Adaptation of Large Language Models,https://github.com/microsoft/LoRA,main
+NLP,2004.04906,DPR,Dense Passage Retrieval for Open-Domain Question Answering,https://github.com/facebookresearch/DPR,main
+NLP,2104.08821,SimCSE,SimCSE: Simple Contrastive Learning of Sentence Embeddings,https://github.com/princeton-nlp/SimCSE,main
+NLP,2003.10555,ELECTRA,ELECTRA: Pre-training Text Encoders as Discriminators Rather Than Generators,https://github.com/google-research/electra,main
+NLP,1908.10084,SBERT,Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks,https://github.com/UKPLab/sentence-transformers,main
+NLP,2004.12832,ColBERT,ColBERT: Efficient and Effective Passage Search via Contextualized Late Interaction over BERT,https://github.com/stanford-futuredata/ColBERT,main
+NLP,2006.03654,DeBERTa,DeBERTa: Decoding-enhanced BERT with Disentangled Attention,https://github.com/microsoft/DeBERTa,main
+NLP,2305.14314,QLoRA,QLoRA: Efficient Finetuning of Quantized LLMs,https://github.com/artidoro/qlora,main
+NLP,2101.00190,PrefixTuning,Prefix-Tuning: Optimizing Continuous Prompts for Generation,https://github.com/XiangLi1999/PrefixTuning,main
+RL,2004.14990,RAD,Reinforcement Learning with Augmented Data,https://github.com/MishaLaskin/rad,backup
+RL,2303.04137,DiffusionPolicy,Diffusion Policy: Visuomotor Policy Learning via Action Diffusion,https://github.com/real-stanford/diffusion_policy,backup
+CV,2010.11929,ViT,An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale,https://github.com/google-research/vision_transformer,backup
+CV,2103.03230,BarlowTwins,Barlow Twins: Self-Supervised Learning via Redundancy Reduction,https://github.com/facebookresearch/barlowtwins,backup
+NLP,2305.18290,DPO,Direct Preference Optimization: Your Language Model is Secretly a Reward Model,https://github.com/eric-mitchell/direct-preference-optimization,backup
+NLP,2212.10560,SelfInstruct,Self-Instruct: Aligning Language Models with Self-Generated Instructions,https://github.com/yizhongw/self-instruct,backup
