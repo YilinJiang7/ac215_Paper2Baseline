@@ -14,13 +14,15 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 UNIT_VERSION = "unit_v1"
-LENGTH_RATIO = 0.12
+LENGTH_RATIO = 0.15
 MIN_WORDS = 50
 MAX_WORDS = 400
 ABSTRACT_MAX_WORDS = 300
 
+# conclusion, like abstract, describes a position in the paper rather than a topic,
+# so it is never a secondary tag
 SecondaryField = Literal[
-    "introduction", "problem", "method", "architecture", "data", "training",
+    "introduction", "problem", "related_work", "method", "architecture", "data", "training",
     "experiments", "results", "implementation", "limitations",
 ]
 
