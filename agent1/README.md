@@ -12,7 +12,8 @@ This folder is new in Milestone 3.
 | Normalization and quote check | `normalize.py` | done |
 | Step 1, papers with an embedded outline | `outline.py`, `units.py` | done |
 | Step 1, papers without one (candidates + model + repair) | `candidates.py`, `outline.py` | done |
-| Step 2 prompt builder and output schema (`unit_v1`) | `unit_prompt.py` | draft, final after the pilot |
+| Step 2 prompt builder and output schema (`unit_v1`) | `unit_prompt.py` | frozen after the length pilot |
+| Step 2 call and quote check (teacher and student) | `summarize.py` | done |
 | Step 3 merge and metadata | — | later |
 
 ## Run step 1
@@ -38,7 +39,9 @@ Results on the 30 dataset papers:
 
 - 13 have an embedded outline. Every outline heading was located in the text.
 - 17 do not. Gemini picked the headings from 78–257 candidates per paper. One paper (DETR) needed the repair round, which restored the number of "5 Conclusion". No unresolved issues remain.
-- About 430 units in total, about 330 of them to summarize (about 1.2K tokens each, largest about 5.6K). Units tile each paper's text exactly.
+- 435 units in total, 329 of them to summarize (212 train, 56 val, 61 test; about 1.2K tokens each, largest about 5.6K). Units tile each paper's text exactly.
+- Primary tags use 13 fields (the Milestone 2 eleven plus `related_work` and `conclusion`); only 10 units are `other`.
+- This output is in the bucket under `datasets/finetune-v1/` (`text/`, `outlines/outline_v1/`, `units/outline_v1/`), with `_run.json` recording the commit, model and prompts. Label from these files; do not regenerate them, because a rerun can differ slightly.
 
 Model output can vary slightly between runs, so unit counts may differ by a few.
 
