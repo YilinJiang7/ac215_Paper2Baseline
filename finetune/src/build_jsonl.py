@@ -9,7 +9,7 @@ The split comes from finetune_data/dataset/finetune-v1/split.json, so a paper's
 units always land in the same split. Test papers are never written here.
 
     uv run python src/build_jsonl.py --labels labels.jsonl --upload
-    uv run python src/build_jsonl.py --smoke-units <units dir> --upload   # dummy outputs, real inputs
+    uv run python src/build_jsonl.py --smoke-step1 <step 1 output dir> --upload   # dummy outputs, real inputs
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import argparse
 import json
 from pathlib import Path
 
-from agent1.unit_prompt import UNIT_VERSION, UnitOutput, build_unit_prompt, paper_context, system_prompt
+from agent1.unit_prompt import UNIT_VERSION, UnitOutput, build_unit_prompt, load_paper, system_prompt
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = ROOT.parent
@@ -50,15 +50,14 @@ def load_labels(path: Path) -> list[dict]:
     return rows
 
 
-def smoke_labels(units_dir: Path, split: dict[str, str]) -> list[dict]:
+def smoke_labels(step1_dir: Path, split: dict[str, str]) -> list[dict]:
     """Real unit inputs with dummy outputs: tests format, lengths and cost, not quality."""
     rows, counts = [], {"train": 0, "val": 0}
-    for f in sorted(units_dir.glob("*.jsonl")):
-        units = [json.loads(l) for l in f.open()]
+    for f in sorted((step1_dir / "units" / "outline_v1").glob("*.jsonl")):
         s = split.get(f.stem)
         if s not in counts:
             continue
-        context = paper_context(units)
+        units, context = load_paper(step1_dir, f.stem)
         for u in units:
             if u["skip"] or counts[s] >= SMOKE_PER_SPLIT[s]:
                 continue
@@ -144,13 +143,13 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--labels", type=Path, help="teacher labels, one JSON per line")
-    src.add_argument("--smoke-units", type=Path, help="units dir; builds dummy-output smoke data")
+    src.add_argument("--smoke-step1", type=Path, help="step 1 output dir; builds dummy-output smoke data")
     ap.add_argument("--upload", action="store_true")
     args = ap.parse_args()
 
     split = json.loads(SPLIT_FILE.read_text())["split"]
-    if args.smoke_units:
-        rows, out_dir, prefix = smoke_labels(args.smoke_units, split), OUT_DIR / "smoke", GCS_SMOKE_PREFIX
+    if args.smoke_step1:
+        rows, out_dir, prefix = smoke_labels(args.smoke_step1, split), OUT_DIR / "smoke", GCS_SMOKE_PREFIX
     else:
         rows, out_dir, prefix = load_labels(args.labels), OUT_DIR / UNIT_VERSION, GCS_PREFIX
 

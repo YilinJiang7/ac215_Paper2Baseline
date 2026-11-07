@@ -113,3 +113,28 @@ def test_long_section_with_subsections_is_not_a_repair_task():
           Heading(2, 2, "2.1 Setup", "2.1", 1, 120), Heading(3, 1, "3 Conclusion", "3", 1, 900)]
     tasks = find_repair_tasks(hs, 1000, split_tokens=6000, flags=[])
     assert not [t for t in tasks if t["type"] == "long_span" and t["after"].title == "2 Experiments"]
+
+
+# ---------------------------------------------------------------- step 2 output cleaning
+def test_clean_drops_unquoted_facts_and_disallowed_tags():
+    from agent1.summarize import clean
+    from agent1.unit_prompt import UnitOutput
+
+    unit = {"text": normalize("We train for 1M steps with Adam and a learning rate of 3e-4 on MuJoCo tasks."),
+            "tag": "experiments"}
+    out = UnitOutput(
+        summary="Training setup.",
+        facts=[
+            {"type": "hyperparameter", "text": "lr 3e-4", "quote": "a learning rate of 3e-4 on"},
+            {"type": "dataset", "text": "Atari", "quote": "we evaluate on Atari games"},      # not in text
+            {"type": "other", "label": None, "text": "x", "quote": "train for 1M steps with"},  # other needs label
+        ],
+        secondary_tags=[
+            {"tag": "training", "quote": "We train for 1M steps with Adam"},
+            {"tag": "experiments", "quote": "We train for 1M steps with Adam"},  # same as primary
+        ],
+    )
+    cleaned, stats = clean(out, unit)
+    assert [f.text for f in cleaned.facts] == ["lr 3e-4"]
+    assert [t.tag for t in cleaned.secondary_tags] == ["training"]
+    assert stats["facts_valid"] == 1 and stats["facts_total"] == 3

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from functools import lru_cache
+import threading
 from typing import TypeVar
 
 from google import genai
@@ -16,12 +16,22 @@ LOCATION = os.getenv("AGENT1_LOCATION", "global")
 T = TypeVar("T", bound=BaseModel)
 
 
-@lru_cache
+_client: genai.Client | None = None
+_lock = threading.Lock()
+
+
 def client() -> genai.Client:
-    return genai.Client(vertexai=True, project=PROJECT, location=LOCATION)
+    """One shared client. Created under a lock: if parallel threads each built their
+    own, the extras would be garbage-collected and closed while still in use."""
+    global _client
+    with _lock:
+        if _client is None:
+            _client = genai.Client(vertexai=True, project=PROJECT, location=LOCATION)
+        return _client
 
 
-def structured(model: str, system: str, user: str, schema: type[T]) -> T:
+def structured(model: str, system: str, user: str, schema: type[T],
+               thinking: types.ThinkingLevel = types.ThinkingLevel.MINIMAL) -> T:
     resp = client().models.generate_content(
         model=model,
         contents=user,
@@ -30,7 +40,7 @@ def structured(model: str, system: str, user: str, schema: type[T]) -> T:
             response_mime_type="application/json",
             response_schema=schema,
             temperature=0,
-            thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.MINIMAL),
+            thinking_config=types.ThinkingConfig(thinking_level=thinking),
         ),
     )
     return schema.model_validate_json(resp.text)
