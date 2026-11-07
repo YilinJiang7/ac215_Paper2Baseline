@@ -23,12 +23,12 @@ OUTLINE_VERSION = "outline_v1"
 TAG_MODEL = "gemini-3.5-flash-lite"
 
 FIELDS = (
-    "abstract", "introduction", "problem", "method", "architecture", "data",
-    "training", "experiments", "results", "implementation", "limitations",
+    "abstract", "introduction", "problem", "related_work", "method", "architecture", "data",
+    "training", "experiments", "results", "implementation", "limitations", "conclusion",
 )
 Tag = Literal[
-    "abstract", "introduction", "problem", "method", "architecture", "data",
-    "training", "experiments", "results", "implementation", "limitations", "other",
+    "abstract", "introduction", "problem", "related_work", "method", "architecture", "data",
+    "training", "experiments", "results", "implementation", "limitations", "conclusion", "other",
 ]
 
 _NUMBER = re.compile(r"^\s*((?:\d+|[A-Z]|[IVX]+)(?:\.\d+)*)\.?\s+(?=\S)")

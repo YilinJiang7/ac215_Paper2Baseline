@@ -9,7 +9,7 @@ headings
 - level: 1 for top-level sections ("3 Method", "A Appendix title", "References"), 2 for subsections ("3.2"), and so on. Unnumbered headings get the level that fits their place and font.
 - number: the section number as printed ("3.2", "A", "A.1"), or null if unnumbered.
 - title: the heading text without its number.
-- tag: one of abstract, introduction, problem, method, architecture, data, training, experiments, results, implementation, limitations, other. Judge by what the section is about. Use other for related work, conclusion, references, acknowledgements and anything that fits no field.
+- tag: one of abstract, introduction, problem, related_work, method, architecture, data, training, experiments, results, implementation, limitations, conclusion, other. Judge by what the section is about. Related work and prior work sections are related_work; conclusion, concluding discussion and future work sections are conclusion. Use other for references, acknowledgements and anything that fits no field.
 
 suspected_missing
 - Gaps where a heading probably exists but no candidate matches, for example numbering that jumps from 2 to 4. Give the ids of the accepted headings just before and after the gap and the expected number. Return an empty list if the outline looks complete.

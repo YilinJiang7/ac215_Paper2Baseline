@@ -18,7 +18,7 @@ The final Paper Skill layout stays compatible with Milestone 2, so `discovery_vi
 
 ## 2. Shared vocabulary
 
-**Fields.** The 11 fixed fields from Milestone 2: `abstract, introduction, problem, method, architecture, data, training, experiments, results, implementation, limitations`.
+**Fields.** 13 fixed fields: the 11 from Milestone 2 (`abstract, introduction, problem, method, architecture, data, training, experiments, results, implementation, limitations`) plus `related_work` and `conclusion`. Step 1 testing on the 30 dataset papers showed that related work and conclusion sections appear in almost every paper but had no field, so they made up most units tagged `other`. Related work also names the competing methods, which are candidate baselines. Existing names are unchanged because the backend's fallback resource lists use them.
 
 **Summary unit.** The piece of text that step 2 summarizes in one call. By default a unit is a top-level section, such as `3 Method`, including its subsections. A section longer than `split_tokens` (about 6K tokens) is split into its subsections, recursively. A lowest-level section that is still too long is split at paragraph boundaries. Units are never fixed-length windows.
 
@@ -26,10 +26,10 @@ The final Paper Skill layout stays compatible with Milestone 2, so `discovery_vi
 
 | | Allowed values |
 |---|---|
-| Primary tag (one per unit, set in step 1) | one of the 11 fields, or `other` |
-| Secondary tags (0–3 per unit, set in step 2) | the 11 fields except `abstract` and the unit's own primary tag; never `other` |
+| Primary tag (one per unit, set in step 1) | one of the 13 fields, or `other` |
+| Secondary tags (0–3 per unit, set in step 2) | the 13 fields except `abstract`, `conclusion` and the unit's own primary tag; never `other`. Abstract and conclusion describe a position in the paper, not a topic |
 
-Every secondary tag carries an exact quote as evidence. A unit tagged `other` keeps its original heading and gets its own file, such as `other-related-work`.
+Every secondary tag carries an exact quote as evidence. A unit tagged `other` keeps its original heading and gets its own file, such as `other-broader-impact`.
 
 **Skipped units.** `references` and `acknowledgements` get no step 2 call and no resource file. Their text stays searchable through `text/pages.jsonl`. The abstract is stored verbatim, not summarized. Front matter (title, authors) goes to step 3.
 
@@ -92,7 +92,7 @@ Target length: about 160 words
 <unit text>
 ```
 
-Target length is computed in code: `target_words = clamp(round(ratio × unit_words), min_words, max_words)`. Draft values are `ratio = 0.12`, `min_words = 50` and `max_words = 400`; the pilot (section 8) sets the final ones. The model gets a number, not a percentage.
+Target length is computed in code: `target_words = clamp(round(ratio × unit_words), min_words, max_words)` with `ratio = 0.15`, `min_words = 50` and `max_words = 400`, chosen by the pilot (section 8). The model gets a number, not a percentage.
 
 ### Output (enforced with `response_schema`)
 
@@ -216,7 +216,7 @@ Editing a prompt marks everything downstream as stale (`dvc status`), and `dvc r
 ## 8. Training data
 
 - **Teacher:** `gemini-3.8-flash` with thinking on. **Student:** `gemini-3.5-flash-lite`, thinking `MINIMAL` at inference.
-- **Pilot first.** Label units from 2–3 train papers under two length settings, check missing details and merged file size, then freeze `unit_v1`.
+- **Pilot (done).** The teacher labelled all 30 units of SAC, DDPM and BERT under two length settings: A (ratio 0.10, max 250) and B (ratio 0.15, max 400). Both matched the target length (actual/target 1.02 and 0.98). Quotes were valid for 99% of facts and all secondary tags. B kept more reimplementation detail and its largest merged file stayed under 470 words, so `unit_v1` uses B.
 - **Volume (estimate):** about 180 train units (18 papers), 60 val, 60 test.
 - **Splits** come from `finetune_data/dataset/finetune-v1/split.json`, by paper. Test papers never enter tuning data.
 - **Label filter:** labels whose facts or tags fail the quote check are cleaned, or dropped if invalid, before `build_jsonl.py`.

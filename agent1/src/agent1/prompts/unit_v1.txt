@@ -16,7 +16,7 @@ facts
 - Return an empty list if the unit has no such details.
 
 secondary_tags
-- Fields other than the primary tag that this unit also covers. At most 3. Allowed: introduction, problem, method, architecture, data, training, experiments, results, implementation, limitations. Never the primary tag, never abstract, never other.
+- Fields other than the primary tag that this unit also covers. At most 3. Allowed: introduction, problem, related_work, method, architecture, data, training, experiments, results, implementation, limitations. Never the primary tag, never abstract, conclusion or other.
 - Add a tag only if the unit contains concrete content that someone reading only that field's file would need. A passing mention ("we train our model as described in Section 3") does not count.
 - Each tag needs a quote: 5 to 40 words copied exactly from the unit text as evidence.
 - Return an empty list if none apply.
