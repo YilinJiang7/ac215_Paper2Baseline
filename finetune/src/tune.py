@@ -129,6 +129,19 @@ def wait(args: argparse.Namespace) -> None:
 
 
 # ---------------------------------------------------------------- W&B
+def read_metrics(uri: str) -> dict[int, dict[str, float]]:
+    """metrics.json is one JSON object per line: step, metric_name, value."""
+    from google.cloud import storage
+
+    bucket, path = uri.removeprefix("gs://").split("/", 1)
+    steps: dict[int, dict[str, float]] = {}
+    for line in storage.Client().bucket(bucket).blob(path).download_as_text().splitlines():
+        if line.strip():
+            m = json.loads(line)
+            steps.setdefault(m["step"], {})[m["metric_name"].strip("/")] = m["value"]
+    return steps
+
+
 def log(args: argparse.Namespace) -> None:
     import wandb
 
@@ -138,10 +151,14 @@ def log(args: argparse.Namespace) -> None:
         None,
     )
     config = json.loads(run_file.read_text()) if run_file else {"job_name": job.name}
+    job_id = job.name.rsplit("/", 1)[-1]
+    # one W&B run per tuning job: logging the same job again updates that run
     with wandb.init(
         project=WANDB_PROJECT,
         job_type="fine-tune",
-        name=job.tuned_model_display_name or job.name.rsplit("/", 1)[-1],
+        id=f"tune-{job_id}",
+        resume="allow",
+        name=job.tuned_model_display_name or job_id,
         config=config,
     ) as run:
         summary = {
@@ -149,21 +166,24 @@ def log(args: argparse.Namespace) -> None:
             "base_model": job.base_model,
             "tuned_model": job.tuned_model.model if job.tuned_model else None,
             "endpoint": job.tuned_model.endpoint if job.tuned_model else None,
-            "experiment": job.experiment,
             "gcs_metrics_uri": job.gcs_metrics_uri,
         }
         if job.start_time and job.end_time:
             summary["duration_min"] = round((job.end_time - job.start_time).total_seconds() / 60, 1)
-        if job.tuning_data_stats:
-            summary["tuning_data_stats"] = job.tuning_data_stats.model_dump(mode="json", exclude_none=True)
+        stats = job.tuning_data_stats and job.tuning_data_stats.supervised_tuning_data_stats
+        if stats:
+            summary.update({
+                "billable_tokens": stats.total_billable_token_count,
+                "train_examples": stats.tuning_dataset_example_count,
+                "input_tokens_median": stats.user_input_token_distribution.median,
+                "input_tokens_max": stats.user_input_token_distribution.max,
+                "output_tokens_median": stats.user_output_token_distribution.median,
+            })
         run.summary.update(summary)
 
-        # The job writes its loss curves under gcs_metrics_uri. Keep the raw files
-        # as an artifact so the run is reproducible even before we parse them.
-        if job.gcs_metrics_uri:
-            art = wandb.Artifact(f"tuning-metrics-{run.id}", type="tuning-metrics")
-            art.add_reference(job.gcs_metrics_uri)
-            run.log_artifact(art)
+        if job.gcs_metrics_uri and state_name(job) == "JOB_STATE_SUCCEEDED":
+            for step, metrics in sorted(read_metrics(job.gcs_metrics_uri).items()):
+                run.log(metrics, step=step)
     print(f"logged {job.name} to W&B project {WANDB_PROJECT}")
 
 
