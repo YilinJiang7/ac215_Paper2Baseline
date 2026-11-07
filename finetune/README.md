@@ -1,8 +1,8 @@
-# finetune: supervised fine-tuning of the chunk summarizer
+# finetune: supervised fine-tuning of the unit summarizer
 
-Fine-tunes Gemini 3.5 Flash-Lite on Vertex AI to summarize one paper chunk the way our teacher model does. The training pairs come from `finetune_data/` (chunk → teacher summary). The tuned model is served from its own Vertex AI endpoint, and the backend can switch to it through an environment variable.
+Fine-tunes Gemini 3.5 Flash-Lite on Vertex AI to summarize one paper unit (a section or subsection) the way the teacher model, Gemini 3.8 Flash, does. This is step 2 of the redesigned Agent 1. Training pairs are teacher labels in the `unit_v1` format. The tuned model is served from its own Vertex AI endpoint, and the backend can switch to it through an environment variable.
 
-This folder is new in Milestone 3.
+This folder is new in Milestone 3. Design, formats and versions: [docs/agent1_ms3_design.md](../docs/agent1_ms3_design.md).
 
 ## Why these settings
 
@@ -14,11 +14,11 @@ This folder is new in Milestone 3.
 | Epochs | 2 | Small dataset; checked against validation loss. |
 | Thinking | `MINIMAL` at inference | Tuned models learn the task without a thinking trace, as the tuning docs recommend for Gemini 3 and later. |
 
-## Data contract
+## Data
 
-The task, unit format, label record and versions are defined in [docs/agent1_ms3_design.md](../docs/agent1_ms3_design.md). `build_jsonl.py` and `prompts/summarize_chunk_v1.txt` still use an earlier placeholder format (one prose summary per chunk) for the smoke test only, and will move to `unit_v1`.
+Each training example is one unit: the system instruction is `agent1/src/agent1/prompts/unit_v1.txt`, the user turn is `build_unit_prompt()` output, and the model turn is the teacher's cleaned JSON output (`summary`, `facts`, `secondary_tags`). Prompt and schema come from the shared `agent1` package, so labelling, tuning and inference use identical text.
 
-Papers are assigned by `finetune_data/dataset/finetune-v1/split.json`. Test papers are dropped, so they stay unseen for evaluation.
+Papers are assigned by `finetune_data/dataset/finetune-v1/split.json`. Test papers are dropped, so they stay unseen for evaluation. On the 30 dataset papers, step 1 gives 212 train, 56 val and 61 test units.
 
 ## How to run
 
@@ -28,16 +28,22 @@ One-time setup (each person, in a browser):
 gcloud auth login
 gcloud auth application-default login
 gcloud config set project paper2baseline
-wandb login
+uv run wandb login
 ```
 
-Smoke test with 20 fake examples. This checks permissions, data format and region before real data exists:
+Smoke test: real unit inputs with dummy outputs. This checks permissions, data format, example lengths and region before labels exist:
 
 ```bash
-uv run python src/build_jsonl.py --fake --upload
+uv run python src/build_jsonl.py --smoke-step1 <step 1 output dir> --upload
 uv run python src/tune.py submit --smoke --dry-run
 uv run python src/tune.py submit --smoke
-uv run python src/tune.py wait <job_name>
+uv run python src/tune.py wait <job_name>     # polls, then logs the job to W&B
+```
+
+Length pilot (teacher on 3 train papers, two length settings; chose `unit_v1`'s length rule):
+
+```bash
+uv run python src/pilot.py --step1 <step 1 output dir> --out <dir>
 ```
 
 Real run:
@@ -45,8 +51,8 @@ Real run:
 ```bash
 uv run python src/build_jsonl.py --labels labels.jsonl --upload
 uv run python src/tune.py submit
-uv run python src/tune.py wait <job_name>     # polls, then logs the job to W&B
-uv run python src/tune.py ask <endpoint> "chunk text"
+uv run python src/tune.py wait <job_name>
+uv run python src/tune.py ask <endpoint> "<build_unit_prompt() output>"
 ```
 
 Each submit writes `runs/<display_name>.json` with the job name, data URIs and hyperparameters, so any run can be repeated.
@@ -55,6 +61,10 @@ Each submit writes `runs/<display_name>.json` with the job name, data URIs and h
 
 ```
 gs://paper2baseline-data-2026/
-  datasets/finetune-v1/vertex/   train.jsonl, val.jsonl, stats.json for the real run
-  scratch/smoke/vertex/          fake smoke-test data, never mixed into finetune-v1
+  datasets/finetune-v1/vertex/unit_v1/   train.jsonl, val.jsonl, stats.json for the real run
+  scratch/smoke/vertex/unit_v1/          smoke-test data, never mixed into finetune-v1
 ```
+
+## Development note
+
+On a Mac with iCloud Desktop sync, keep `.venv` outside the synced folder (see `agent1/README.md`).
