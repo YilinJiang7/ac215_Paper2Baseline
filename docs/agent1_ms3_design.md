@@ -35,7 +35,7 @@ Every secondary tag carries an exact quote as evidence. A unit tagged `other` ke
 
 ## 3. Step 1: outline and units
 
-1. **Extract text.** PyMuPDF, page by page, with column-aware reading order for two-column papers. Raw text is saved to `text/pages.jsonl`; a normalized copy (section 5) is what models see.
+1. **Extract text.** PyMuPDF, page by page, in native content-stream order (`sort=False`), which follows the columns in LaTeX papers. Position-sorted order (`sort=True`) merges lines from both columns and broke heading matching in testing. Raw text is saved to `text/pages.jsonl`; a normalized copy (section 5) is what models see.
 2. **Embedded outline.** If `get_toc()` returns a real outline, use it for the headings and levels. About half of our papers have one (6 of 18 train, 4 of 6 val, 3 of 6 test). The headings still need primary tags, so one small call sends only the heading list (titles and levels, no paper text) and gets a tag per heading. Steps 3–6 are skipped.
 3. **Candidates.** Otherwise, collect heading candidates with loose rules: bold, larger than body text, numbered (`3`, `3.2`, `A.1`, `III`), all caps, or a short standalone line. A lone number line such as `3` is joined with the line after it. The rules aim to catch every heading; the model removes false ones.
 4. **Call 1.** The model sees each candidate with its page, font size relative to body text, bold flag, parsed number, and one line of context before and after. It returns headings by candidate ID, with level and primary tag, plus optional `suspected_missing` gaps. Output is enforced with `response_schema`.
@@ -251,4 +251,4 @@ Step 1, the prompt builder, normalization and the quote check live in one module
 - Page-window size for the long-span repair.
 - Final length-rule numbers, from the pilot.
 - Evaluation metrics and the interface for Hezi's harness.
-- Two-column reading order: implement and test on 5 papers.
+- Two-column reading order: native order reads correctly on the papers checked so far. Check column continuity on papers without an embedded outline as well. Some fonts lose ligatures in extraction ("Tis" for "This"); quotes still match because they are checked against the same text.
