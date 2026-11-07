@@ -11,7 +11,7 @@ Credentials locally and the attached service account on Vertex AI.
     uv run python src/tune.py status <job_name>          # state + tuned endpoint
     uv run python src/tune.py wait <job_name>            # poll until done, then log
     uv run python src/tune.py log <job_name>             # log job to W&B
-    uv run python src/tune.py ask <endpoint> "chunk text"
+    uv run python src/tune.py ask <endpoint> "<build_unit_prompt() output>"
 
 Each submit writes runs/<display_name>.json so a run can be traced and repeated.
 """
@@ -22,22 +22,23 @@ import argparse
 import json
 import time
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 
+from agent1.unit_prompt import UNIT_VERSION, UnitOutput, system_prompt
 from google import genai
 from google.genai import types
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNS_DIR = ROOT / "runs"
-PROMPT_VERSION = "summarize_chunk_v1"
-PROMPT_FILE = ROOT / "prompts" / f"{PROMPT_VERSION}.txt"
+PROMPT_VERSION = UNIT_VERSION
 
 PROJECT = "paper2baseline"
 LOCATION = "us"
 GCS_BUCKET = "paper2baseline-data-2026"
 DATA_URIS = {
-    "full": f"gs://{GCS_BUCKET}/datasets/finetune-v1/vertex",
-    "smoke": f"gs://{GCS_BUCKET}/scratch/smoke/vertex",
+    "full": f"gs://{GCS_BUCKET}/datasets/finetune-v1/vertex/{UNIT_VERSION}",
+    "smoke": f"gs://{GCS_BUCKET}/scratch/smoke/vertex/{UNIT_VERSION}",
 }
 WANDB_PROJECT = "paper2baseline"
 
@@ -57,6 +58,7 @@ ADAPTER_SIZES = {
 DONE_STATES = {"JOB_STATE_SUCCEEDED", "JOB_STATE_FAILED", "JOB_STATE_CANCELLED"}
 
 
+@lru_cache  # the SDK closes a client once nothing references it, so keep one alive
 def client() -> genai.Client:
     return genai.Client(vertexai=True, project=PROJECT, location=LOCATION)
 
@@ -171,7 +173,9 @@ def ask(args: argparse.Namespace) -> None:
         model=args.endpoint,
         contents=args.text,
         config=types.GenerateContentConfig(
-            system_instruction=PROMPT_FILE.read_text().strip(),
+            system_instruction=system_prompt(),
+            response_mime_type="application/json",
+            response_schema=UnitOutput,
             thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.MINIMAL),
         ),
     )
