@@ -87,3 +87,29 @@ def test_long_section_splits_into_subsections(paper):
     paths = [u["path"] for u in units]
     assert any(p[0] == "2 Method" and len(p) == 2 and p[1].startswith("2.1 Loss") for p in paths)
     check_tiling(units, len(text.full))
+
+
+# ---------------------------------------------------------------- model path validation
+def test_repair_tasks_find_numbering_gap_and_fix_level_jump():
+    from agent1.outline import Heading, find_repair_tasks
+
+    hs = [
+        Heading(0, 1, "1 Intro", "1", 1, 0),
+        Heading(1, 1, "2 Method", "2", 1, 100),
+        Heading(2, 3, "2.1.1 Loss", "2.1.1", 1, 150),  # level jump 1 -> 3
+        Heading(3, 1, "4 Results", "4", 1, 200),       # 3 is missing
+    ]
+    flags = []
+    tasks = find_repair_tasks(hs, 300, split_tokens=6000, flags=flags)
+    assert hs[2].level == 2 and flags[0]["issue"] == "level_jump_fixed"
+    gaps = [t for t in tasks if t["type"] == "numbering_gap"]
+    assert len(gaps) == 1 and gaps[0]["expected_number"] == "3"
+
+
+def test_long_section_with_subsections_is_not_a_repair_task():
+    from agent1.outline import Heading, find_repair_tasks
+
+    hs = [Heading(0, 1, "1 Intro", "1", 1, 0), Heading(1, 1, "2 Experiments", "2", 1, 100),
+          Heading(2, 2, "2.1 Setup", "2.1", 1, 120), Heading(3, 1, "3 Conclusion", "3", 1, 900)]
+    tasks = find_repair_tasks(hs, 1000, split_tokens=6000, flags=[])
+    assert not [t for t in tasks if t["type"] == "long_span" and t["after"].title == "2 Experiments"]

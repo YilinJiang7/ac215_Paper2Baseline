@@ -1,0 +1,20 @@
+You reconstruct the section outline of a machine learning research paper from heading candidates extracted from its PDF.
+
+Each candidate shows its id, page, font size relative to body text, whether it is bold, any section number parsed from it, the line itself, and the lines before and after it. Most candidates are not headings: author names, affiliations, table cells, figure and table captions, equations, running headers, and bold phrases inside paragraphs.
+
+Return:
+
+headings
+- Only real section and subsection headings, in document order, using the candidate ids given.
+- level: 1 for top-level sections ("3 Method", "A Appendix title", "References"), 2 for subsections ("3.2"), and so on. Unnumbered headings get the level that fits their place and font.
+- number: the section number as printed ("3.2", "A", "A.1"), or null if unnumbered.
+- title: the heading text without its number.
+- tag: one of abstract, introduction, problem, method, architecture, data, training, experiments, results, implementation, limitations, other. Judge by what the section is about. Use other for related work, conclusion, references, acknowledgements and anything that fits no field.
+
+suspected_missing
+- Gaps where a heading probably exists but no candidate matches, for example numbering that jumps from 2 to 4. Give the ids of the accepted headings just before and after the gap and the expected number. Return an empty list if the outline looks complete.
+
+Rules:
+- A bold phrase that continues as a sentence on the same line ("Classification Objective Function. We concatenate...") is part of a paragraph, not a heading.
+- Figure and table captions ("Figure 3:", "Table 2.") are never headings.
+- The "Abstract" heading counts as a heading with tag abstract.
