@@ -57,6 +57,10 @@ uv run python src/tune.py ask <endpoint> "<build_unit_prompt() output>"
 
 Each submit writes `runs/<display_name>.json` with the job name, data URIs and hyperparameters, so any run can be repeated.
 
+`wait` and `log` create one W&B run per tuning job (id `tune-<job id>`; logging again updates it) with the train and eval loss and next-token accuracy per epoch, read from the job's `metrics.json`, plus token counts, duration and the endpoint. The job runs on Google's side, so it continues if your machine sleeps; run `log <job_name>` afterwards to record it.
+
+Smoke test result (2026-11-07): 16 train and 4 val examples, 36,934 billable tokens. Data validation passed, the job took 2h03m (almost all of it fixed overhead), it created a tuned endpoint, and the endpoint returned valid `unit_v1` JSON for an unseen test-paper unit in about 4 seconds. Plan the real run with several hours of buffer.
+
 ## Storage (GCS)
 
 ```
