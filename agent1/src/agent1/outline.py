@@ -64,6 +64,7 @@ class Outline:
     flags: list[dict] = field(default_factory=list)
     outline_version: str = OUTLINE_VERSION
     model: str | None = None
+    title: str = ""
 
     def to_dict(self) -> dict:
         return asdict(self)

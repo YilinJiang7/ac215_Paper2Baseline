@@ -20,7 +20,7 @@ from pathlib import Path
 import pymupdf
 
 from .outline import OUTLINE_VERSION, from_embedded, from_model, has_embedded_outline, tag_headings
-from .text import extract
+from .text import extract, paper_title
 from .units import SPLIT_TOKENS, make_units
 
 
@@ -28,14 +28,16 @@ def build(pdf: Path, out: Path, tags: bool) -> dict:
     paper_id = pdf.stem.split("v")[0]
     doc = pymupdf.open(pdf)
     text = extract(doc)
+    title = paper_title(doc)
     if has_embedded_outline(doc):
         outline = from_embedded(paper_id, doc, text)
         if tags:
-            tag_headings(outline, title=doc.metadata.get("title", ""))
+            tag_headings(outline, title=title)
     elif tags:
         outline = from_model(paper_id, doc, text, SPLIT_TOKENS)
     else:
         return {"paper_id": paper_id, "status": "no_outline_needs_model"}
+    outline.title = title
     units = make_units(outline, text.full)
 
     text.write(out / "text" / f"{paper_id}.jsonl")

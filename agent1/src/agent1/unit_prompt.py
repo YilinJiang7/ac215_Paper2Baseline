@@ -6,7 +6,9 @@ labelling, tuning data and inference all call it, so they cannot drift apart.
 
 from __future__ import annotations
 
+import json
 from importlib.resources import files
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -45,23 +47,29 @@ def system_prompt() -> str:
     return files("agent1.prompts").joinpath(f"{UNIT_VERSION}.txt").read_text().strip()
 
 
-def target_words(unit_words: int) -> int:
-    return max(MIN_WORDS, min(MAX_WORDS, round(LENGTH_RATIO * unit_words)))
+def target_words(unit_words: int, ratio: float = LENGTH_RATIO, min_words: int = MIN_WORDS,
+                 max_words: int = MAX_WORDS) -> int:
+    return max(min_words, min(max_words, round(ratio * unit_words)))
 
 
-def paper_context(units: list[dict], title: str = "") -> dict:
-    """Title, abstract and outline lines for one paper, from its units."""
+def paper_context(units: list[dict], title: str) -> dict:
+    """Title (from outline.json), abstract and outline lines for one paper."""
     abstract = next((u["text"] for u in units if u["tag"] == "abstract"), "")
     if abstract.lower().startswith("abstract"):
         abstract = abstract[len("abstract"):].lstrip(" .:-")
-    if not title:
-        front = next((u["text"] for u in units if u["skip"] == "front_matter"), "")
-        title = " ".join(front.split()[:20])
     outline = [u["path"] for u in units if u["skip"] not in ("front_matter", "verbatim")]
     return {"title": title, "abstract": " ".join(abstract.split()[:ABSTRACT_MAX_WORDS]), "outline": outline}
 
 
-def build_unit_prompt(unit: dict, context: dict) -> str:
+def load_paper(step1_dir: Path, paper_id: str, outline_version: str = "outline_v1") -> tuple[list[dict], dict]:
+    """Units and prompt context for one paper from a step 1 output folder."""
+    units = [json.loads(l) for l in (step1_dir / "units" / outline_version / f"{paper_id}.jsonl").open()]
+    outline = json.loads((step1_dir / "outlines" / outline_version / f"{paper_id}.json").read_text())
+    return units, paper_context(units, outline.get("title", ""))
+
+
+def build_unit_prompt(unit: dict, context: dict, **length) -> str:
+    """`length` overrides ratio / min_words / max_words (used by the length pilot)."""
     lines = []
     for path in context["outline"]:
         marker = "   <- this unit" if path == unit["path"] else ""
@@ -73,7 +81,7 @@ def build_unit_prompt(unit: dict, context: dict) -> str:
         *[f"  {l}" for l in lines],
         f"Unit: {' > '.join(unit['path'])}",
         f"Primary tag: {unit['tag']}",
-        f"Target length: about {target_words(unit['words'])} words",
+        f"Target length: about {target_words(unit['words'], **length)} words",
         "",
         unit["text"],
     ])
