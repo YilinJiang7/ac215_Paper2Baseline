@@ -1,17 +1,15 @@
-"""Turn teacher-labelled chunks into Vertex AI tuning data (train.jsonl, val.jsonl).
+"""Turn teacher labels into Vertex AI tuning data (train.jsonl, val.jsonl), format `unit_v1`.
 
-Input is one JSON object per line (written by finetune_data's labelling step):
+Input is the label record from docs/agent1_ms3_design.md, section 8, one per line:
 
-    {"arxiv_id": "1801.01290", "chunk_id": "1801.01290-003",
-     "chunk_text": "...", "summary": "...",
-     "teacher_model": "gemini-3.8-flash", "prompt_version": "summarize_chunk_v1"}
+    {"unit_id": "2006.11239:u4", "paper_id": "2006.11239", "prompt": "<build_unit_prompt() output>",
+     "output": {"summary": "...", "facts": [...], "secondary_tags": [...]}, ...}
 
 The split comes from finetune_data/dataset/finetune-v1/split.json, so a paper's
-chunks always land in the same split. Test papers are never written here.
+units always land in the same split. Test papers are never written here.
 
-    uv run python src/build_jsonl.py --labels labels.jsonl            # build + validate
-    uv run python src/build_jsonl.py --labels labels.jsonl --upload   # also copy to GCS
-    uv run python src/build_jsonl.py --fake --upload                  # smoke-test data
+    uv run python src/build_jsonl.py --labels labels.jsonl --upload
+    uv run python src/build_jsonl.py --smoke-units <units dir> --upload   # dummy outputs, real inputs
 """
 
 from __future__ import annotations
@@ -20,21 +18,21 @@ import argparse
 import json
 from pathlib import Path
 
+from agent1.unit_prompt import UNIT_VERSION, UnitOutput, build_unit_prompt, paper_context, system_prompt
+
 ROOT = Path(__file__).resolve().parent.parent
 REPO = ROOT.parent
 SPLIT_FILE = REPO / "finetune_data" / "dataset" / "finetune-v1" / "split.json"
-PROMPT_VERSION = "summarize_chunk_v1"
-PROMPT_FILE = ROOT / "prompts" / f"{PROMPT_VERSION}.txt"
 OUT_DIR = ROOT / "data"
 
 GCS_BUCKET = "paper2baseline-data-2026"
-GCS_PREFIX = "datasets/finetune-v1/vertex"
-GCS_SMOKE_PREFIX = "scratch/smoke/vertex"  # fake data never goes into finetune-v1
+GCS_PREFIX = f"datasets/finetune-v1/vertex/{UNIT_VERSION}"
+GCS_SMOKE_PREFIX = f"scratch/smoke/vertex/{UNIT_VERSION}"  # smoke data never goes into finetune-v1
 
-MAX_TOKENS_PER_EXAMPLE = 131_072  # Gemini 3.5 Flash limit (input + output)
-CHARS_PER_TOKEN = 4  # rough estimate; good enough to catch oversized chunks
+MAX_TOKENS_PER_EXAMPLE = 131_072  # Gemini 3.5 Flash-Lite limit (input + output)
+CHARS_PER_TOKEN = 4  # rough estimate; good enough to catch oversized units
 MAX_VAL_EXAMPLES = 5000
-REQUIRED = ("arxiv_id", "chunk_id", "chunk_text", "summary")
+SMOKE_PER_SPLIT = {"train": 16, "val": 4}
 
 
 # ---------------------------------------------------------------- helpers
@@ -44,19 +42,44 @@ def load_labels(path: Path) -> list[dict]:
         for n, line in enumerate(f, 1):
             if line.strip():
                 row = json.loads(line)
-                missing = [k for k in REQUIRED if not str(row.get(k, "")).strip()]
+                missing = [k for k in ("unit_id", "paper_id", "prompt", "output") if not row.get(k)]
                 if missing:
                     raise ValueError(f"{path}:{n} missing {missing}")
+                UnitOutput.model_validate(row["output"])
                 rows.append(row)
     return rows
 
 
-def to_example(row: dict, system_prompt: str) -> dict:
+def smoke_labels(units_dir: Path, split: dict[str, str]) -> list[dict]:
+    """Real unit inputs with dummy outputs: tests format, lengths and cost, not quality."""
+    rows, counts = [], {"train": 0, "val": 0}
+    for f in sorted(units_dir.glob("*.jsonl")):
+        units = [json.loads(l) for l in f.open()]
+        s = split.get(f.stem)
+        if s not in counts:
+            continue
+        context = paper_context(units)
+        for u in units:
+            if u["skip"] or counts[s] >= SMOKE_PER_SPLIT[s]:
+                continue
+            words = u["text"].split()
+            output = UnitOutput(
+                summary="[SMOKE TEST] " + " ".join(words[:60]),
+                facts=[{"type": "other", "label": "smoke test", "text": "placeholder", "quote": " ".join(words[:8])}],
+            )
+            rows.append({"unit_id": u["unit_id"], "paper_id": u["paper_id"],
+                         "prompt": build_unit_prompt(u, context),
+                         "output": output.model_dump(), "teacher_model": "none (smoke)"})
+            counts[s] += 1
+    return rows
+
+
+def to_example(row: dict, system: str) -> dict:
     return {
-        "systemInstruction": {"role": "system", "parts": [{"text": system_prompt}]},
+        "systemInstruction": {"role": "system", "parts": [{"text": system}]},
         "contents": [
-            {"role": "user", "parts": [{"text": row["chunk_text"]}]},
-            {"role": "model", "parts": [{"text": row["summary"]}]},
+            {"role": "user", "parts": [{"text": row["prompt"]}]},
+            {"role": "model", "parts": [{"text": json.dumps(row["output"], ensure_ascii=False)}]},
         ],
     }
 
@@ -65,40 +88,19 @@ def est_tokens(example: dict) -> int:
     return len(json.dumps(example)) // CHARS_PER_TOKEN
 
 
-def fake_labels(split: dict[str, str]) -> list[dict]:
-    """20 obviously synthetic examples (16 train, 4 val) to check permissions and
-    format end to end. Kept above 16 in case the service enforces a minimum."""
-    papers = [p for p, s in split.items() if s == "train"][:16] + [
-        p for p, s in split.items() if s == "val"
-    ][:4]
-    return [
-        {
-            "arxiv_id": p,
-            "chunk_id": f"{p}-fake-{i}",
-            "chunk_text": f"[FAKE CHUNK {i}] We train a model with learning rate 3e-4 "
-            f"and batch size {32 * (i + 1)} for {10 * (i + 1)} epochs on a toy dataset.",
-            "summary": f"Training uses learning rate 3e-4, batch size {32 * (i + 1)} "
-            f"and {10 * (i + 1)} epochs on a toy dataset. No results are reported.",
-            "teacher_model": "none (fake)",
-            "prompt_version": PROMPT_VERSION,
-        }
-        for i, p in enumerate(papers)
-    ]
-
-
 # ---------------------------------------------------------------- build
 def build(rows: list[dict], split: dict[str, str], out_dir: Path) -> dict:
-    system_prompt = PROMPT_FILE.read_text().strip()
+    system = system_prompt()
     out = {"train": [], "val": []}
     skipped = {"test": 0, "unknown_paper": 0}
     for row in rows:
-        s = split.get(row["arxiv_id"].split("v")[0])
+        s = split.get(row["paper_id"])
         if s is None:
             skipped["unknown_paper"] += 1
         elif s == "test":
             skipped["test"] += 1
         else:
-            out[s].append(to_example(row, system_prompt))
+            out[s].append(to_example(row, system))
 
     for s, examples in out.items():
         too_long = [i for i, e in enumerate(examples) if est_tokens(e) > MAX_TOKENS_PER_EXAMPLE]
@@ -116,11 +118,12 @@ def build(rows: list[dict], split: dict[str, str], out_dir: Path) -> dict:
                 f.write(json.dumps(e, ensure_ascii=False) + "\n")
 
     stats = {
-        "prompt_version": PROMPT_VERSION,
+        "unit_version": UNIT_VERSION,
         "train_examples": len(out["train"]),
         "val_examples": len(out["val"]),
-        "train_papers": len({r["arxiv_id"] for r in rows if split.get(r["arxiv_id"].split("v")[0]) == "train"}),
+        "train_papers": len({r["paper_id"] for r in rows if split.get(r["paper_id"]) == "train"}),
         "est_train_tokens": sum(est_tokens(e) for e in out["train"]),
+        "est_val_tokens": sum(est_tokens(e) for e in out["val"]),
         "skipped": skipped,
         "teacher_models": sorted({r.get("teacher_model", "") for r in rows}),
     }
@@ -141,15 +144,15 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--labels", type=Path, help="teacher labels, one JSON per line")
-    src.add_argument("--fake", action="store_true", help="build smoke-test data instead")
+    src.add_argument("--smoke-units", type=Path, help="units dir; builds dummy-output smoke data")
     ap.add_argument("--upload", action="store_true")
     args = ap.parse_args()
 
     split = json.loads(SPLIT_FILE.read_text())["split"]
-    if args.fake:
-        rows, out_dir, prefix = fake_labels(split), OUT_DIR / "smoke", GCS_SMOKE_PREFIX
+    if args.smoke_units:
+        rows, out_dir, prefix = smoke_labels(args.smoke_units, split), OUT_DIR / "smoke", GCS_SMOKE_PREFIX
     else:
-        rows, out_dir, prefix = load_labels(args.labels), OUT_DIR / "finetune-v1", GCS_PREFIX
+        rows, out_dir, prefix = load_labels(args.labels), OUT_DIR / UNIT_VERSION, GCS_PREFIX
 
     stats = build(rows, split, out_dir)
     print(json.dumps(stats, indent=2))
