@@ -185,7 +185,13 @@ def from_embedded(paper_id: str, doc: pymupdf.Document, text: PaperText) -> Outl
                                 skip=skip_reason(title), located=located))
         after = start + 1
 
-    # References and acknowledgements are often missing from the outline; find them in the text.
+    add_skipped_from_text(text, headings, flags)
+    return Outline(paper_id, "embedded_toc", headings, flags=flags)
+
+
+def add_skipped_from_text(text: PaperText, headings: list[Heading], flags: list[dict]) -> None:
+    """References and acknowledgements are often missing from the outline; find
+    them in the text. Then sort headings and renumber their ids."""
     for reason in ("acknowledgements", "references"):
         if any(h.skip == reason for h in headings):
             continue
@@ -199,7 +205,6 @@ def from_embedded(paper_id: str, doc: pymupdf.Document, text: PaperText) -> Outl
     headings.sort(key=lambda h: h.char_start)
     for i, h in enumerate(headings):
         h.id = i
-    return Outline(paper_id, "embedded_toc", headings, flags=flags)
 
 
 # ---------------------------------------------------------------- tagging
@@ -229,3 +234,228 @@ def tag_headings(outline: Outline, title: str = "") -> None:
             outline.flags.append({"issue": "tag_missing", "id": h.id})
     outline.model_calls += 1
     outline.model = TAG_MODEL
+
+
+# ---------------------------------------------------------------- model path (no embedded outline)
+OUTLINE_MODEL = "gemini-3.5-flash-lite"
+MAX_LEVEL = 6
+LONG_SPAN_SHARE = 0.25
+MAX_REPAIR_TASKS = 6
+# TODO: page-window size for long-span repair is still to be decided (design doc, section 10).
+REPAIR_MAX_LINES = 400
+REPAIR_LINE_CHARS = 100
+REPAIR_ID_START = 1000
+MAX_LINE_FOR_HEADING = 100
+DUPLICATE_WINDOW = 100  # chars
+
+
+class ModelHeading(BaseModel):
+    id: int
+    level: int
+    number: str | None = None
+    title: str
+    tag: Tag
+
+
+class Missing(BaseModel):
+    after_id: int
+    before_id: int
+    expected_number: str | None = None
+    reason: str = ""
+
+
+class OutlineResponse(BaseModel):
+    headings: list[ModelHeading]
+    suspected_missing: list[Missing] = []
+
+
+class FoundHeading(BaseModel):
+    id: int | None = None
+    line: int | None = None
+    level: int
+    number: str | None = None
+    title: str
+    tag: Tag
+
+
+class Resolution(BaseModel):
+    task_id: str
+    found: list[FoundHeading] = []
+
+
+class RepairResponse(BaseModel):
+    resolutions: list[Resolution]
+
+
+def _prompt(name: str) -> str:
+    return files("agent1.prompts").joinpath(name).read_text()
+
+
+def _heading(id: int, level: int, number: str | None, title: str, tag: str, start: int, text: PaperText) -> Heading:
+    full_title = f"{number} {title}" if number and not title.startswith(number) else title
+    skip = skip_reason(full_title)
+    return Heading(id, max(1, min(MAX_LEVEL, level)), full_title, number, text.page_of(start), start,
+                   tag=None if skip else tag, skip=skip)
+
+
+def _int_number(number: str | None) -> list[int] | None:
+    if not number or not re.fullmatch(r"\d+(\.\d+)*", number):
+        return None
+    return [int(x) for x in number.split(".")]
+
+
+def find_repair_tasks(headings: list[Heading], n: int, split_tokens: int, flags: list[dict]) -> list[dict]:
+    """Numbering gaps and suspiciously long spans (design doc, section 3, step 5)."""
+    from .units import est_tokens, heading_ends
+
+    tasks: list[dict] = []
+    # fix level jumps (1 -> 3) deterministically
+    prev = 0
+    for h in headings:
+        if h.level > prev + 1:
+            flags.append({"issue": "level_jump_fixed", "id": h.id, "from": h.level, "to": prev + 1})
+            h.level = prev + 1
+        prev = h.level
+
+    # numbering gaps between consecutive numbered headings at the same depth
+    # compare each numbered heading with the previous one at the same depth, under the same parent
+    last_at_depth: dict[int, tuple[Heading, list[int]]] = {}
+    for b in headings:
+        nb = _int_number(b.number)
+        if not nb:
+            continue
+        prev_entry = last_at_depth.get(len(nb))
+        if prev_entry:
+            a, na = prev_entry
+            if na[:-1] == nb[:-1] and 1 < nb[-1] - na[-1] <= 3:
+                expected = ".".join(map(str, [*na[:-1], na[-1] + 1]))
+                tasks.append({"task_id": f"t{len(tasks)}", "type": "numbering_gap",
+                              "after": a, "before": b, "expected_number": expected})
+        last_at_depth[len(nb)] = (b, nb)
+        for d in [d for d in last_at_depth if d > len(nb)]:
+            del last_at_depth[d]
+
+    # long spans
+    heading_ends(headings, n)
+    body = [h for h in headings if not h.skip]
+    for i, h in enumerate(headings):
+        if h.skip:
+            continue
+        has_child = i + 1 < len(headings) and headings[i + 1].level > h.level and headings[i + 1].char_start < h.char_end
+        tokens = (h.char_end - h.char_start) // 4
+        # only leaves: a long section with subsections is normal (Experiments usually is)
+        if not has_child and (tokens > split_tokens or (len(body) > 3 and h.char_end - h.char_start > LONG_SPAN_SHARE * n)):
+            nxt = headings[i + 1] if i + 1 < len(headings) else None
+            tasks.append({"task_id": f"t{len(tasks)}", "type": "long_span", "after": h, "before": nxt})
+    return tasks[:MAX_REPAIR_TASKS]
+
+
+def _lines_between(text: PaperText, start: int, end: int) -> list[tuple[int, str]]:
+    out, offset = [], 0
+    for line in text.full.split("\n"):
+        if start < offset < end:
+            out.append((offset, line))
+        offset += len(line) + 1
+    return out
+
+
+def repair(outline: Outline, text: PaperText, tasks: list[dict]) -> None:
+    """Round 2: code searches, the model decides, code inserts by id or line number."""
+    from .candidates import Candidate
+
+    full, blocks, lookup = text.full, [], {}
+    next_id = REPAIR_ID_START
+    for t in tasks:
+        start = t["after"].char_start + 1
+        end = t["before"].char_start if t["before"] else len(full)
+        lines = _lines_between(text, start, end)
+        if t["type"] == "numbering_gap":
+            rx = re.compile(rf"^\s*{re.escape(t['expected_number'])}\.?(\s|$)")
+            found = []
+            for k, (off, line) in enumerate(lines):
+                if rx.match(line) and len(line.strip()) <= MAX_LINE_FOR_HEADING:
+                    title = line.strip()
+                    if re.fullmatch(r"[\d.]+", title) and k + 1 < len(lines):
+                        title = f"{title} {lines[k + 1][1].strip()}"
+                    c = Candidate(next_id, text.page_of(off), off, title, 1.0, False, t["expected_number"],
+                                  lines[k - 1][1] if k else "", lines[k + 1][1] if k + 1 < len(lines) else "")
+                    lookup[("id", next_id)] = off
+                    found.append(c.render())
+                    next_id += 1
+            if not found:
+                outline.flags.append({"issue": "numbering_gap_no_candidates", "task": t["task_id"],
+                                      "expected_number": t["expected_number"]})
+                continue
+            blocks.append(f"Task {t['task_id']} numbering_gap: expected {t['expected_number']} "
+                          f"between {t['after'].title!r} and {t['before'].title!r}\n" + "\n".join(found))
+        else:
+            numbered = []
+            for off, line in lines[:REPAIR_MAX_LINES]:
+                line_no = full.count("\n", 0, off)
+                lookup[("line", line_no)] = off
+                if line.strip():
+                    numbered.append(f"L{line_no}: {line.strip()[:REPAIR_LINE_CHARS]}")
+            if len(lines) > REPAIR_MAX_LINES:
+                outline.flags.append({"issue": "long_span_truncated", "task": t["task_id"], "lines": len(lines)})
+            nxt = t["before"].title if t["before"] else "end of paper"
+            blocks.append(f"Task {t['task_id']} long_span: from {t['after'].title!r} to {nxt!r}\n" + "\n".join(numbered))
+
+    if not blocks:
+        return
+    accepted = "\n".join(f"{'  ' * (h.level - 1)}{h.title}" for h in outline.headings)
+    user = f"Accepted outline:\n{accepted}\n\n" + "\n\n".join(blocks)
+    resp = llm.structured(OUTLINE_MODEL, _prompt("outline_repair_v1.txt"), user, RepairResponse)
+    outline.model_calls += 1
+    for r in resp.resolutions:
+        for f in r.found:
+            key = ("id", f.id) if f.id is not None else ("line", f.line)
+            off = lookup.get(key)
+            if off is None:
+                outline.flags.append({"issue": "repair_unknown_ref", "task": r.task_id, "ref": list(key)})
+                continue
+            new = _heading(-1, f.level, f.number, f.title, f.tag, off, text)
+            # the same heading already accepted without its number ("5" on the line
+            # before "Conclusion"): update it instead of adding a duplicate
+            near = next((h for h in outline.headings if 0 <= h.char_start - off <= DUPLICATE_WINDOW), None)
+            if near:
+                near.char_start, near.number, near.title = off, new.number, new.title
+            else:
+                outline.headings.append(new)
+            outline.source = "model+repair"
+
+
+
+def from_model(paper_id: str, doc: pymupdf.Document, text: PaperText, split_tokens: int) -> Outline:
+    from .candidates import extract_candidates
+
+    cands = extract_candidates(doc, text)
+    by_id = {c.id: c for c in cands}
+    user = (f"Pages: {len(text.pages)}\nCandidates:\n" + "\n".join(c.render() for c in cands))
+    resp = llm.structured(OUTLINE_MODEL, _prompt("outline_v1.txt"), user, OutlineResponse)
+    outline = Outline(paper_id, "model", [], model_calls=1, model=OUTLINE_MODEL)
+
+    seen = set()
+    for h in resp.headings:
+        c = by_id.get(h.id)
+        if c is None or h.id in seen:
+            outline.flags.append({"issue": "unknown_or_duplicate_id", "id": h.id})
+            continue
+        seen.add(h.id)
+        outline.headings.append(_heading(h.id, h.level, h.number, h.title, h.tag, c.char_start, text))
+    outline.headings.sort(key=lambda h: h.char_start)
+
+    tasks = find_repair_tasks(outline.headings, len(text.full), split_tokens, outline.flags)
+    ids = {h.id: h for h in outline.headings}
+    for m in resp.suspected_missing:
+        a, b = ids.get(m.after_id), ids.get(m.before_id)
+        if a and b and m.expected_number and not any(t["type"] == "numbering_gap" and t["after"] is a for t in tasks):
+            tasks.append({"task_id": f"t{len(tasks)}", "type": "numbering_gap", "after": a, "before": b,
+                          "expected_number": m.expected_number})
+    if tasks:
+        repair(outline, text, tasks[:MAX_REPAIR_TASKS])
+        outline.headings.sort(key=lambda h: h.char_start)
+        for t in find_repair_tasks(outline.headings, len(text.full), split_tokens, []):
+            outline.flags.append({"issue": f"{t['type']}_unresolved", "after": t["after"].title})
+
+    add_skipped_from_text(text, outline.headings, outline.flags)
+    return outline

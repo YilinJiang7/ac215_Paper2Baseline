@@ -19,21 +19,23 @@ from pathlib import Path
 
 import pymupdf
 
-from .outline import OUTLINE_VERSION, from_embedded, has_embedded_outline, tag_headings
+from .outline import OUTLINE_VERSION, from_embedded, from_model, has_embedded_outline, tag_headings
 from .text import extract
-from .units import make_units
+from .units import SPLIT_TOKENS, make_units
 
 
 def build(pdf: Path, out: Path, tags: bool) -> dict:
     paper_id = pdf.stem.split("v")[0]
     doc = pymupdf.open(pdf)
-    if not has_embedded_outline(doc):
-        return {"paper_id": paper_id, "status": "no_outline"}
-
     text = extract(doc)
-    outline = from_embedded(paper_id, doc, text)
-    if tags:
-        tag_headings(outline, title=doc.metadata.get("title", ""))
+    if has_embedded_outline(doc):
+        outline = from_embedded(paper_id, doc, text)
+        if tags:
+            tag_headings(outline, title=doc.metadata.get("title", ""))
+    elif tags:
+        outline = from_model(paper_id, doc, text, SPLIT_TOKENS)
+    else:
+        return {"paper_id": paper_id, "status": "no_outline_needs_model"}
     units = make_units(outline, text.full)
 
     text.write(out / "text" / f"{paper_id}.jsonl")
@@ -52,6 +54,8 @@ def build(pdf: Path, out: Path, tags: bool) -> dict:
         "headings": len(outline.headings),
         "units": len(units),
         "to_summarize": sum(1 for x in units if not x["skip"]),
+        "source": outline.source,
+        "model_calls": outline.model_calls,
         "flags": len(outline.flags),
     }
 

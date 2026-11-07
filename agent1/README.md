@@ -11,8 +11,8 @@ This folder is new in Milestone 3.
 | Text extraction | `text.py` | done |
 | Normalization and quote check | `normalize.py` | done |
 | Step 1, papers with an embedded outline | `outline.py`, `units.py` | done |
-| Step 1, papers without one (candidates + model) | `outline.py` | next |
-| Step 2 prompt builder (`unit_v1`) | — | after the pilot |
+| Step 1, papers without one (candidates + model + repair) | `candidates.py`, `outline.py` | done |
+| Step 2 prompt builder and output schema (`unit_v1`) | `unit_prompt.py` | draft, final after the pilot |
 | Step 3 merge and metadata | — | later |
 
 ## Run step 1
@@ -34,4 +34,20 @@ Output per paper (`paper_id` is the arXiv id without version):
 <dir>/units/outline_v1/<paper_id>.jsonl     summary units (input to step 2 and labelling)
 ```
 
-On the 13 dataset papers with an embedded outline, every outline heading was located in the text. The run gave 194 units, 148 of them to summarize (about 1.2K tokens each), and the units tile each paper's text exactly.
+Results on the 30 dataset papers:
+
+- 13 have an embedded outline. Every outline heading was located in the text.
+- 17 do not. Gemini picked the headings from 78–257 candidates per paper. One paper (DETR) needed the repair round, which restored the number of "5 Conclusion". No unresolved issues remain.
+- About 430 units in total, about 330 of them to summarize (about 1.2K tokens each, largest about 5.6K). Units tile each paper's text exactly.
+
+Model output can vary slightly between runs, so unit counts may differ by a few.
+
+## Development note
+
+On a Mac with iCloud Desktop sync, macOS marks files inside `.venv` as hidden, and Python then skips the package's install file (`No module named 'agent1'`). Keep the virtual environment outside the synced folder and link it:
+
+```bash
+uv venv --python 3.11 ~/.local/venvs/ac215-agent1
+ln -s ~/.local/venvs/ac215-agent1 .venv
+uv sync
+```

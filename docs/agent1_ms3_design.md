@@ -248,7 +248,7 @@ Step 1, the prompt builder, normalization and the quote check live in one module
 
 ## 10. Open items
 
-- Page-window size for the long-span repair.
+- Page-window size for the long-span repair. The code currently sends at most 400 lines per long span (`REPAIR_MAX_LINES` in `agent1/outline.py`) as a placeholder.
 - Final length-rule numbers, from the pilot.
 - Evaluation metrics and the interface for Hezi's harness.
 - Two-column reading order: native order reads correctly on the papers checked so far. Check column continuity on papers without an embedded outline as well. Some fonts lose ligatures in extraction ("Tis" for "This"); quotes still match because they are checked against the same text.
