@@ -1,0 +1,219 @@
+"""Submit, watch and log a Vertex AI supervised fine-tuning job for the chunk summarizer.
+
+Cost = training tokens x epochs x price; for 3.5 Flash-Lite, $0.003 per 1K tokens.
+Gemini 3.x tuning runs only on the `us` / `eu` multi-region endpoints, so LOCATION
+is `us` (the bucket itself is in us-central1). Uses Application Default
+Credentials locally and the attached service account on Vertex AI.
+
+    uv run python src/tune.py submit --smoke --dry-run   # print the job config only
+    uv run python src/tune.py submit --smoke             # tune on fake data (cost check)
+    uv run python src/tune.py submit                     # tune on finetune-v1
+    uv run python src/tune.py status <job_name>          # state + tuned endpoint
+    uv run python src/tune.py wait <job_name>            # poll until done, then log
+    uv run python src/tune.py log <job_name>             # log job to W&B
+    uv run python src/tune.py ask <endpoint> "<build_unit_prompt() output>"
+
+Each submit writes runs/<display_name>.json so a run can be traced and repeated.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from datetime import datetime, timezone
+from functools import lru_cache
+from pathlib import Path
+
+from agent1.unit_prompt import UNIT_VERSION, UnitOutput, system_prompt
+from google import genai
+from google.genai import types
+
+ROOT = Path(__file__).resolve().parent.parent
+RUNS_DIR = ROOT / "runs"
+PROMPT_VERSION = UNIT_VERSION
+
+PROJECT = "paper2baseline"
+LOCATION = "us"
+GCS_BUCKET = "paper2baseline-data-2026"
+DATA_URIS = {
+    "full": f"gs://{GCS_BUCKET}/datasets/finetune-v1/vertex/{UNIT_VERSION}",
+    "smoke": f"gs://{GCS_BUCKET}/scratch/smoke/vertex/{UNIT_VERSION}",
+}
+WANDB_PROJECT = "paper2baseline"
+
+DEFAULTS = {
+    "base_model": "gemini-3.5-flash-lite",  # cheapest tunable model: $0.003 / 1K training tokens
+    "epochs": 2,
+    "adapter_size": 4,
+    "learning_rate_multiplier": 1.0,
+}
+ADAPTER_SIZES = {
+    1: types.AdapterSize.ADAPTER_SIZE_ONE,
+    2: types.AdapterSize.ADAPTER_SIZE_TWO,
+    4: types.AdapterSize.ADAPTER_SIZE_FOUR,
+    8: types.AdapterSize.ADAPTER_SIZE_EIGHT,
+    16: types.AdapterSize.ADAPTER_SIZE_SIXTEEN,
+}
+DONE_STATES = {"JOB_STATE_SUCCEEDED", "JOB_STATE_FAILED", "JOB_STATE_CANCELLED"}
+
+
+@lru_cache  # the SDK closes a client once nothing references it, so keep one alive
+def client() -> genai.Client:
+    return genai.Client(vertexai=True, project=PROJECT, location=LOCATION)
+
+
+def state_name(job: types.TuningJob) -> str:
+    return job.state.name if job.state else "UNKNOWN"
+
+
+# ---------------------------------------------------------------- submit
+def submit(args: argparse.Namespace) -> None:
+    data = DATA_URIS["smoke" if args.smoke else "full"]
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
+    display_name = args.name or f"summarizer-{'smoke' if args.smoke else 'v1'}-{stamp}"
+    run = {
+        "display_name": display_name,
+        "base_model": args.base_model,
+        "location": LOCATION,
+        "train_uri": f"{data}/train.jsonl",
+        "val_uri": f"{data}/val.jsonl",
+        "epochs": args.epochs,
+        "adapter_size": args.adapter_size,
+        "learning_rate_multiplier": args.lr_mult,
+        "prompt_version": PROMPT_VERSION,
+    }
+    print(json.dumps(run, indent=2))
+    if args.dry_run:
+        return
+
+    job = client().tunings.tune(
+        base_model=args.base_model,
+        training_dataset=types.TuningDataset(gcs_uri=run["train_uri"]),
+        config=types.CreateTuningJobConfig(
+            tuned_model_display_name=display_name,
+            validation_dataset=types.TuningValidationDataset(gcs_uri=run["val_uri"]),
+            epoch_count=args.epochs,
+            adapter_size=ADAPTER_SIZES[args.adapter_size],
+            learning_rate_multiplier=args.lr_mult,
+            tuning_mode=types.TuningMode.TUNING_MODE_PEFT_ADAPTER,
+            labels={"prompt_version": PROMPT_VERSION.replace("_", "-")},
+        ),
+    )
+    run.update(job_name=job.name, submitted_at=stamp, state=state_name(job))
+    RUNS_DIR.mkdir(exist_ok=True)
+    (RUNS_DIR / f"{display_name}.json").write_text(json.dumps(run, indent=2) + "\n")
+    print(f"submitted {job.name} ({state_name(job)})")
+
+
+# ---------------------------------------------------------------- status / wait
+def status(args: argparse.Namespace) -> types.TuningJob:
+    job = client().tunings.get(name=args.job)
+    print(f"{job.name}: {state_name(job)}")
+    if job.error:
+        print(f"error: {job.error}")
+    if job.tuned_model:
+        print(f"model:    {job.tuned_model.model}")
+        print(f"endpoint: {job.tuned_model.endpoint}")
+    if job.gcs_metrics_uri:
+        print(f"metrics:  {job.gcs_metrics_uri}")
+    return job
+
+
+def wait(args: argparse.Namespace) -> None:
+    while state_name(job := client().tunings.get(name=args.job)) not in DONE_STATES:
+        print(f"{datetime.now():%H:%M} {state_name(job)}")
+        time.sleep(args.every)
+    status(args)
+    log(args)
+
+
+# ---------------------------------------------------------------- W&B
+def log(args: argparse.Namespace) -> None:
+    import wandb
+
+    job = client().tunings.get(name=args.job)
+    run_file = next(
+        (p for p in RUNS_DIR.glob("*.json") if json.loads(p.read_text()).get("job_name") == job.name),
+        None,
+    )
+    config = json.loads(run_file.read_text()) if run_file else {"job_name": job.name}
+    with wandb.init(
+        project=WANDB_PROJECT,
+        job_type="fine-tune",
+        name=job.tuned_model_display_name or job.name.rsplit("/", 1)[-1],
+        config=config,
+    ) as run:
+        summary = {
+            "state": state_name(job),
+            "base_model": job.base_model,
+            "tuned_model": job.tuned_model.model if job.tuned_model else None,
+            "endpoint": job.tuned_model.endpoint if job.tuned_model else None,
+            "experiment": job.experiment,
+            "gcs_metrics_uri": job.gcs_metrics_uri,
+        }
+        if job.start_time and job.end_time:
+            summary["duration_min"] = round((job.end_time - job.start_time).total_seconds() / 60, 1)
+        if job.tuning_data_stats:
+            summary["tuning_data_stats"] = job.tuning_data_stats.model_dump(mode="json", exclude_none=True)
+        run.summary.update(summary)
+
+        # The job writes its loss curves under gcs_metrics_uri. Keep the raw files
+        # as an artifact so the run is reproducible even before we parse them.
+        if job.gcs_metrics_uri:
+            art = wandb.Artifact(f"tuning-metrics-{run.id}", type="tuning-metrics")
+            art.add_reference(job.gcs_metrics_uri)
+            run.log_artifact(art)
+    print(f"logged {job.name} to W&B project {WANDB_PROJECT}")
+
+
+# ---------------------------------------------------------------- inference
+def ask(args: argparse.Namespace) -> None:
+    resp = client().models.generate_content(
+        model=args.endpoint,
+        contents=args.text,
+        config=types.GenerateContentConfig(
+            system_instruction=system_prompt(),
+            response_mime_type="application/json",
+            response_schema=UnitOutput,
+            thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.MINIMAL),
+        ),
+    )
+    print(resp.text)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("submit")
+    s.add_argument("--smoke", action="store_true", help="tune on the fake smoke-test data")
+    s.add_argument("--dry-run", action="store_true")
+    s.add_argument("--name")
+    s.add_argument("--base-model", default=DEFAULTS["base_model"])
+    s.add_argument("--epochs", type=int, default=DEFAULTS["epochs"])
+    s.add_argument("--adapter-size", type=int, choices=sorted(ADAPTER_SIZES), default=DEFAULTS["adapter_size"])
+    s.add_argument("--lr-mult", type=float, default=DEFAULTS["learning_rate_multiplier"])
+    s.set_defaults(fn=submit)
+
+    for name, fn in (("status", status), ("log", log)):
+        p = sub.add_parser(name)
+        p.add_argument("job", help="projects/.../tuningJobs/...")
+        p.set_defaults(fn=fn)
+
+    w = sub.add_parser("wait")
+    w.add_argument("job")
+    w.add_argument("--every", type=int, default=120, help="seconds between polls")
+    w.set_defaults(fn=wait)
+
+    a = sub.add_parser("ask")
+    a.add_argument("endpoint", help="tuned endpoint resource name")
+    a.add_argument("text")
+    a.set_defaults(fn=ask)
+
+    args = ap.parse_args()
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    main()

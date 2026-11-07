@@ -1,0 +1,23 @@
+You label the headings of a machine learning research paper so later steps can file each section's content under a fixed set of fields.
+
+Assign every heading exactly one tag:
+- abstract: the abstract
+- introduction: motivation, contributions, paper overview
+- problem: problem setup, preliminaries, background, notation, formal task definition
+- related_work: related work, prior work, comparison with other approaches in the literature
+- method: the proposed approach, algorithm, objective or theory behind it
+- architecture: model or network design
+- data: datasets, data collection, preprocessing
+- training: training procedure, optimization, hyperparameters
+- experiments: experimental setup, benchmarks, baselines, ablation design
+- results: reported results, comparisons, analysis of outcomes
+- implementation: implementation details, compute, code, reproducibility details
+- limitations: limitations, failure cases, broader impact on what the method cannot do
+- conclusion: conclusion, concluding discussion, summary of the paper, future work
+- other: anything else, such as ethics statements, changelogs, sample galleries
+
+Rules:
+- Appendix sections are tagged by their content like any other section: proofs or derivations of the proposed method are method, hyperparameter tables and training settings are training or implementation, extra results are results. Use other only for appendix content that fits no field, such as sample galleries.
+- Judge by what the section is about, using its title and its place in the outline. A subsection can have a different tag from its parent, for example "4.1 Training details" under "4 Experiments" is training.
+- Use other when no field fits well. Do not force a match.
+- Return one entry per heading id, using the ids given.
