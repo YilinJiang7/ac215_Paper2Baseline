@@ -8,7 +8,8 @@ Input is the label record from docs/agent1_ms3_design.md, section 8, one per lin
 The split comes from finetune_data/dataset/finetune-v1/split.json, so a paper's
 units always land in the same split. Test papers are never written here.
 
-    uv run python src/build_jsonl.py --labels labels.jsonl --upload
+    uv run python src/build_jsonl.py --labels gs://paper2baseline-data-2026/datasets/finetune-v1/labels/unit_v1/ --upload
+    (--labels also takes a local .jsonl file or a folder of .jsonl files)
     uv run python src/build_jsonl.py --smoke-step1 <step 1 output dir> --upload   # dummy outputs, real inputs
 """
 
@@ -36,15 +37,34 @@ SMOKE_PER_SPLIT = {"train": 16, "val": 4}
 
 
 # ---------------------------------------------------------------- helpers
-def load_labels(path: Path) -> list[dict]:
-    rows = []
-    with path.open() as f:
-        for n, line in enumerate(f, 1):
+def label_sources(src: str) -> list[tuple[str, str]]:
+    """(name, text) for every .jsonl in a file, a local folder, or a gs:// file or folder."""
+    if src.startswith("gs://"):
+        from google.cloud import storage
+
+        bucket, prefix = src.removeprefix("gs://").split("/", 1)
+        blobs = [b for b in storage.Client().list_blobs(bucket, prefix=prefix) if b.name.endswith(".jsonl")]
+        return [(f"gs://{bucket}/{b.name}", b.download_as_text()) for b in sorted(blobs, key=lambda b: b.name)]
+    path = Path(src)
+    files = sorted(path.glob("*.jsonl")) if path.is_dir() else [path]
+    return [(str(f), f.read_text()) for f in files]
+
+
+def load_labels(src: str) -> list[dict]:
+    rows, seen = [], set()
+    sources = label_sources(src)
+    if not sources:
+        raise ValueError(f"no .jsonl label files found at {src}")
+    for name, text in sources:
+        for n, line in enumerate(text.splitlines(), 1):
             if line.strip():
                 row = json.loads(line)
                 missing = [k for k in ("unit_id", "paper_id", "prompt", "output") if not row.get(k)]
                 if missing:
-                    raise ValueError(f"{path}:{n} missing {missing}")
+                    raise ValueError(f"{name}:{n} missing {missing}")
+                if row["unit_id"] in seen:
+                    raise ValueError(f"{name}:{n} duplicate unit_id {row['unit_id']}")
+                seen.add(row["unit_id"])
                 UnitOutput.model_validate(row["output"])
                 rows.append(row)
     return rows
@@ -107,6 +127,8 @@ def build(rows: list[dict], split: dict[str, str], out_dir: Path) -> dict:
             raise ValueError(f"{s}: examples {too_long} exceed {MAX_TOKENS_PER_EXAMPLE} tokens")
     if not out["train"]:
         raise ValueError("no training examples")
+    if not out["val"]:
+        print("warning: no validation examples; tune.py submits val.jsonl, which Vertex rejects when empty")
     if len(out["val"]) > MAX_VAL_EXAMPLES:
         raise ValueError(f"val has {len(out['val'])} examples, limit is {MAX_VAL_EXAMPLES}")
 
@@ -142,7 +164,7 @@ def upload(out_dir: Path, prefix: str) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     src = ap.add_mutually_exclusive_group(required=True)
-    src.add_argument("--labels", type=Path, help="teacher labels, one JSON per line")
+    src.add_argument("--labels", help="teacher labels: a .jsonl file, or a local or gs:// folder of .jsonl files")
     src.add_argument("--smoke-step1", type=Path, help="step 1 output dir; builds dummy-output smoke data")
     ap.add_argument("--upload", action="store_true")
     args = ap.parse_args()
