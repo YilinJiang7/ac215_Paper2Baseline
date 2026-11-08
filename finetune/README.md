@@ -49,7 +49,7 @@ uv run python src/pilot.py --step1 <step 1 output dir> --out <dir>
 Real run:
 
 ```bash
-uv run python src/build_jsonl.py --labels labels.jsonl --upload
+uv run python src/build_jsonl.py --labels gs://paper2baseline-data-2026/datasets/finetune-v1/labels/unit_v1/ --upload   # or a local file or folder
 uv run python src/tune.py submit
 uv run python src/tune.py wait <job_name>
 uv run python src/tune.py ask <endpoint> "<build_unit_prompt() output>"
