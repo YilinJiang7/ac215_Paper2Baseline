@@ -8,7 +8,7 @@ data steps  ->  tune  ->  evaluate
 
 | Step | Status | Runs |
 |---|---|---|
-| Data: step 1 → teacher labels → `build_jsonl` | not added yet | until then the pipeline starts from `datasets/finetune-v1/vertex/unit_v1/` |
+| Data: step 1 → teacher labels → tuning files | done | `finetune/src/pipeline_steps.py` in the `finetune` image. By default it reuses the step 1 output and labels in `datasets/finetune-v1/` (no model calls; existing data is never overwritten), rebuilds `train.jsonl` / `val.jsonl` with `build_jsonl.py`, checks that they match the published files, and passes their URIs to the tune step |
 | Tune | done | `finetune/src/tune.py submit --wait` in the `finetune` image: starts a Vertex AI tuning job, waits, outputs job, model and endpoint |
 | Evaluate base vs tuned | not added yet | reads the endpoint from the tune step's output |
 
@@ -46,6 +46,9 @@ uv sync
 uv run python run.py --compile-only    # writes summarizer_pipeline.yaml
 uv run python run.py                   # compile and submit; prints the Vertex console link
 uv run python run.py --epochs 4        # override a parameter
+uv run python run.py --skip-tuning     # data steps only (no tuning job, a few minutes)
 ```
+
+Data step options: `--no-reuse-labels --label-limit N` labels missing units (resuming, never overwriting); `--no-reuse-step1` rebuilds step 1 only when no output exists for that `outline_version`; `--publish` replaces published tuning files if a rebuild differs. The data steps run `label_units.py` and `build_jsonl.py` exactly as a manual run does; `split.json` is read from the bucket because the image does not contain `finetune_data/`.
 
 The pipeline runs in `us-central1` as `paper2baseline-runtime@paper2baseline.iam.gserviceaccount.com`, with `gs://paper2baseline-data-2026/pipelines` as its root. That account needs Vertex AI User on the project (to start the tuning job) and object access on the bucket (it has this). W&B logging is skipped inside the pipeline because no API key is passed in; run `uv run python src/tune.py log <job>` from `finetune/` afterwards to record the run.

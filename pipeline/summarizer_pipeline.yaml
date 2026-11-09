@@ -1,13 +1,86 @@
 # PIPELINE DEFINITION
 # Name: paper2baseline-summarizer
-# Description: Tune (and later evaluate) the Agent 1 unit summarizer
+# Description: Data steps, tuning (and later evaluation) of the Agent 1 unit summarizer
 # Inputs:
 #    adapter_size: int [Default: 4.0]
 #    base_model: str [Default: 'gemini-3.5-flash-lite']
+#    dataset_uri: str [Default: 'gs://paper2baseline-data-2026/datasets/finetune-v1']
 #    epochs: int [Default: 2.0]
-#    train_uri: str [Default: 'gs://paper2baseline-data-2026/datasets/finetune-v1/vertex/unit_v1/train.jsonl']
-#    val_uri: str [Default: 'gs://paper2baseline-data-2026/datasets/finetune-v1/vertex/unit_v1/val.jsonl']
+#    label_limit: int [Default: 0.0]
+#    outline_version: str [Default: 'outline_v1']
+#    publish: bool [Default: False]
+#    reuse_labels: bool [Default: True]
+#    reuse_step1: bool [Default: True]
+#    run_tuning: bool [Default: True]
+#    unit_version: str [Default: 'unit_v1']
 components:
+  comp-condition-1:
+    dag:
+      tasks:
+        tune-op:
+          cachingOptions: {}
+          componentRef:
+            name: comp-tune-op
+          inputs:
+            parameters:
+              adapter_size:
+                componentInputParameter: pipelinechannel--adapter_size
+              base_model:
+                componentInputParameter: pipelinechannel--base_model
+              epochs:
+                componentInputParameter: pipelinechannel--epochs
+              train_uri:
+                componentInputParameter: pipelinechannel--tuning-files-op-out_train_uri
+              val_uri:
+                componentInputParameter: pipelinechannel--tuning-files-op-out_val_uri
+          taskInfo:
+            name: tune summarizer
+    inputDefinitions:
+      parameters:
+        pipelinechannel--adapter_size:
+          parameterType: NUMBER_INTEGER
+        pipelinechannel--base_model:
+          parameterType: STRING
+        pipelinechannel--epochs:
+          parameterType: NUMBER_INTEGER
+        pipelinechannel--run_tuning:
+          parameterType: BOOLEAN
+        pipelinechannel--tuning-files-op-out_train_uri:
+          parameterType: STRING
+        pipelinechannel--tuning-files-op-out_val_uri:
+          parameterType: STRING
+  comp-labels-op:
+    executorLabel: exec-labels-op
+    inputDefinitions:
+      parameters:
+        dataset_uri:
+          parameterType: STRING
+        limit:
+          parameterType: NUMBER_INTEGER
+        outline_version:
+          parameterType: STRING
+        reuse:
+          parameterType: BOOLEAN
+        unit_version:
+          parameterType: STRING
+    outputDefinitions:
+      parameters:
+        out_dataset_uri:
+          parameterType: STRING
+  comp-step1-op:
+    executorLabel: exec-step1-op
+    inputDefinitions:
+      parameters:
+        dataset_uri:
+          parameterType: STRING
+        outline_version:
+          parameterType: STRING
+        reuse:
+          parameterType: BOOLEAN
+    outputDefinitions:
+      parameters:
+        out_dataset_uri:
+          parameterType: STRING
   comp-tune-op:
     executorLabel: exec-tune-op
     inputDefinitions:
@@ -26,8 +99,60 @@ components:
       parameters:
         result:
           parameterType: STRING
+  comp-tuning-files-op:
+    executorLabel: exec-tuning-files-op
+    inputDefinitions:
+      parameters:
+        dataset_uri:
+          parameterType: STRING
+        publish:
+          parameterType: BOOLEAN
+        unit_version:
+          parameterType: STRING
+    outputDefinitions:
+      parameters:
+        out_train_uri:
+          parameterType: STRING
+        out_val_uri:
+          parameterType: STRING
 deploymentSpec:
   executors:
+    exec-labels-op:
+      container:
+        args:
+        - --dataset-uri
+        - '{{$.inputs.parameters[''dataset_uri'']}}'
+        - --outline-version
+        - '{{$.inputs.parameters[''outline_version'']}}'
+        - --unit-version
+        - '{{$.inputs.parameters[''unit_version'']}}'
+        - --reuse
+        - '{{$.inputs.parameters[''reuse'']}}'
+        - --limit
+        - '{{$.inputs.parameters[''limit'']}}'
+        - --out-dataset-uri
+        - '{{$.outputs.parameters[''out_dataset_uri''].output_file}}'
+        command:
+        - python
+        - src/pipeline_steps.py
+        - labels
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/finetune:latest
+    exec-step1-op:
+      container:
+        args:
+        - --dataset-uri
+        - '{{$.inputs.parameters[''dataset_uri'']}}'
+        - --outline-version
+        - '{{$.inputs.parameters[''outline_version'']}}'
+        - --reuse
+        - '{{$.inputs.parameters[''reuse'']}}'
+        - --out-dataset-uri
+        - '{{$.outputs.parameters[''out_dataset_uri''].output_file}}'
+        command:
+        - python
+        - src/pipeline_steps.py
+        - step1
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/finetune:latest
     exec-tune-op:
       container:
         args:
@@ -51,30 +176,111 @@ deploymentSpec:
         - src/tune.py
         - submit
         image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/finetune:latest
+    exec-tuning-files-op:
+      container:
+        args:
+        - --dataset-uri
+        - '{{$.inputs.parameters[''dataset_uri'']}}'
+        - --unit-version
+        - '{{$.inputs.parameters[''unit_version'']}}'
+        - --publish
+        - '{{$.inputs.parameters[''publish'']}}'
+        - --out-train-uri
+        - '{{$.outputs.parameters[''out_train_uri''].output_file}}'
+        - --out-val-uri
+        - '{{$.outputs.parameters[''out_val_uri''].output_file}}'
+        command:
+        - python
+        - src/pipeline_steps.py
+        - tuning-files
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/finetune:latest
 pipelineInfo:
-  description: Tune (and later evaluate) the Agent 1 unit summarizer
+  description: Data steps, tuning (and later evaluation) of the Agent 1 unit summarizer
   name: paper2baseline-summarizer
 root:
   dag:
     tasks:
-      tune-op:
-        cachingOptions: {}
+      condition-1:
         componentRef:
-          name: comp-tune-op
+          name: comp-condition-1
+        dependentTasks:
+        - tuning-files-op
         inputs:
           parameters:
-            adapter_size:
+            pipelinechannel--adapter_size:
               componentInputParameter: adapter_size
-            base_model:
+            pipelinechannel--base_model:
               componentInputParameter: base_model
-            epochs:
+            pipelinechannel--epochs:
               componentInputParameter: epochs
-            train_uri:
-              componentInputParameter: train_uri
-            val_uri:
-              componentInputParameter: val_uri
+            pipelinechannel--run_tuning:
+              componentInputParameter: run_tuning
+            pipelinechannel--tuning-files-op-out_train_uri:
+              taskOutputParameter:
+                outputParameterKey: out_train_uri
+                producerTask: tuning-files-op
+            pipelinechannel--tuning-files-op-out_val_uri:
+              taskOutputParameter:
+                outputParameterKey: out_val_uri
+                producerTask: tuning-files-op
         taskInfo:
-          name: tune summarizer
+          name: condition-1
+        triggerPolicy:
+          condition: inputs.parameter_values['pipelinechannel--run_tuning'] == true
+      labels-op:
+        cachingOptions: {}
+        componentRef:
+          name: comp-labels-op
+        dependentTasks:
+        - step1-op
+        inputs:
+          parameters:
+            dataset_uri:
+              taskOutputParameter:
+                outputParameterKey: out_dataset_uri
+                producerTask: step1-op
+            limit:
+              componentInputParameter: label_limit
+            outline_version:
+              componentInputParameter: outline_version
+            reuse:
+              componentInputParameter: reuse_labels
+            unit_version:
+              componentInputParameter: unit_version
+        taskInfo:
+          name: teacher labels
+      step1-op:
+        cachingOptions: {}
+        componentRef:
+          name: comp-step1-op
+        inputs:
+          parameters:
+            dataset_uri:
+              componentInputParameter: dataset_uri
+            outline_version:
+              componentInputParameter: outline_version
+            reuse:
+              componentInputParameter: reuse_step1
+        taskInfo:
+          name: 'step 1: units'
+      tuning-files-op:
+        cachingOptions: {}
+        componentRef:
+          name: comp-tuning-files-op
+        dependentTasks:
+        - labels-op
+        inputs:
+          parameters:
+            dataset_uri:
+              taskOutputParameter:
+                outputParameterKey: out_dataset_uri
+                producerTask: labels-op
+            publish:
+              componentInputParameter: publish
+            unit_version:
+              componentInputParameter: unit_version
+        taskInfo:
+          name: tuning files
   inputDefinitions:
     parameters:
       adapter_size:
@@ -85,16 +291,40 @@ root:
         defaultValue: gemini-3.5-flash-lite
         isOptional: true
         parameterType: STRING
+      dataset_uri:
+        defaultValue: gs://paper2baseline-data-2026/datasets/finetune-v1
+        isOptional: true
+        parameterType: STRING
       epochs:
         defaultValue: 2.0
         isOptional: true
         parameterType: NUMBER_INTEGER
-      train_uri:
-        defaultValue: gs://paper2baseline-data-2026/datasets/finetune-v1/vertex/unit_v1/train.jsonl
+      label_limit:
+        defaultValue: 0.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      outline_version:
+        defaultValue: outline_v1
         isOptional: true
         parameterType: STRING
-      val_uri:
-        defaultValue: gs://paper2baseline-data-2026/datasets/finetune-v1/vertex/unit_v1/val.jsonl
+      publish:
+        defaultValue: false
+        isOptional: true
+        parameterType: BOOLEAN
+      reuse_labels:
+        defaultValue: true
+        isOptional: true
+        parameterType: BOOLEAN
+      reuse_step1:
+        defaultValue: true
+        isOptional: true
+        parameterType: BOOLEAN
+      run_tuning:
+        defaultValue: true
+        isOptional: true
+        parameterType: BOOLEAN
+      unit_version:
+        defaultValue: unit_v1
         isOptional: true
         parameterType: STRING
 schemaVersion: 2.1.0
