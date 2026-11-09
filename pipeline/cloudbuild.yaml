@@ -1,0 +1,10 @@
+# Builds the pipeline's tuning image and pushes it to Artifact Registry.
+#   gcloud builds submit . --config pipeline/cloudbuild.yaml --ignore-file pipeline/.gcloudignore
+substitutions:
+  _IMAGE: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/finetune
+  _TAG: latest
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "finetune/Dockerfile", "-t", "${_IMAGE}:${_TAG}", "."]
+images:
+  - "${_IMAGE}:${_TAG}"

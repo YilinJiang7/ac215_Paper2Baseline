@@ -1,0 +1,12 @@
+# Upload only what the tuning image needs.
+*
+!agent1/
+!agent1/**
+!finetune/
+!finetune/**
+agent1/.venv
+finetune/.venv
+finetune/data/
+finetune/wandb/
+**/__pycache__/
+**/.pytest_cache/
