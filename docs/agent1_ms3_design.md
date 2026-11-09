@@ -148,11 +148,13 @@ A quote is valid if the normalized quote is a **case-sensitive** substring of th
 
 ### Paper Skill layout (`paper-skill-v2`)
 
+The folder stays flat, as in Milestone 2, so the backend finds it unchanged (`skills/*/manifest.json`, `skills/<paper_id>/references/<name>.md`). The version is recorded in the manifest, not in the path.
+
 ```
-skills/<paper_id>/<pipeline_version>/
+skills/<paper_id>/
 ├── SKILL.md
-├── manifest.json        schema_version, pipeline_version, models and prompt versions,
-│                        outline source and flags, available_resources (see below)
+├── manifest.json        Milestone 2 fields plus schema_version, pipeline_version, models and
+│                        prompt versions, outline source, missing units, resource_units (see below)
 ├── text/pages.jsonl     raw extracted text, one line per page, with char offsets
 ├── outline.json
 ├── sections.jsonl       one step-2 result per unit, with unit_id, path, tag, char_span
@@ -185,7 +187,7 @@ Any change to a prompt, schema or rule bumps the matching version. Changing `uni
 
 ### Runtime cache
 
-Milestone 2 reuses a Paper Skill whenever the same PDF is uploaded again, keyed only by the PDF hash. A changed prompt or model would keep serving old skills. Milestone 3 keys the cache by `pdf_sha256` **and** `pipeline_version`, and stores each version in its own folder (layout above). Old versions are kept. This also lets base and tuned runs of the same paper coexist for evaluation. Every W&B run records the `pipeline_version` it used.
+Milestone 2 reuses a Paper Skill whenever the same PDF is uploaded again, keyed only by the PDF hash. A changed prompt or model would keep serving old skills. Milestone 3 keys the cache by `pdf_sha256` **and** `pipeline_version`: a skill is reused only if its manifest has the current `pipeline_version`; otherwise the paper is processed again and the folder is overwritten (`write_paper()` removes stale reference files). The app keeps only the current version. Outputs of other versions, such as base vs tuned runs for evaluation, are written by the evaluation to its own folder, not to the runtime cache. Old versions can be regenerated from the git commit and tuned endpoint that produced them. Every W&B run records the `pipeline_version` it used.
 
 Later (Milestone 4): cache per step, so that changing only the step 3 prompt does not rerun step 2.
 

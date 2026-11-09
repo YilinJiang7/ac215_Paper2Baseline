@@ -16,7 +16,33 @@ This folder is new in Milestone 3.
 | Step 2 call and quote check (teacher and student) | `summarize.py` | done |
 | Step 3 merge (unit results → `references/<tag>.json/.md`) | `merge.py` | done |
 | Step 3 metadata and `SKILL.md` (`meta_v1`) | `metadata.py` | done |
+| Entry point: all three steps on one PDF | `run.py` | done |
 | Wiring into `paper_processor` | — | next |
+
+## Run all three steps on one PDF
+
+`paper_processor` calls one function and stores the result:
+
+```python
+from agent1.run import run_agent1, manifest_fields, pipeline_version
+
+result = run_agent1(pdf_bytes, paper_id=paper_id)
+merge.write_paper(skill_dir, result["merged"])                       # references/ and sections.jsonl
+metadata.render_skill_md(paper_id, result["metadata"], names)        # SKILL.md
+manifest = {"paper_id": paper_id, **manifest_fields(result), ...}    # plus source file fields, URLs, created_at
+```
+
+`run_agent1()` writes no files. `pipeline_version()` returns the version hash without running anything, for the cache key. `manifest_fields()` keeps `available_resources` as a list of names, as the backend expects, and adds `resource_units`, the versions and models, `outline_source` and `missing_units` (step 2 calls that failed twice).
+
+Step 2 uses the fine-tuned endpoint by default; set `AGENT1_UNIT_MODEL` to use another model or a new endpoint, and `AGENT1_WORKERS` (default 8) for the number of parallel calls. A tuned endpoint is called in its own region (`locations/us/...`) automatically.
+
+To check one paper from the command line (writes `SKILL.md`, `manifest.json`, `outline.json`, `sections.jsonl` and `references/`):
+
+```bash
+uv run python -m agent1.run <paper.pdf> --out <dir>
+```
+
+Tested on two test-split papers with the tuned endpoint: LoRA (26 pages, embedded outline, 16 units summarized, 22 s) and SimSiam (10 pages, outline from the model, 11 units, 16 s). No unit failed, and titles and authors were correct.
 
 ## Run step 1
 
