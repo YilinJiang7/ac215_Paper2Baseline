@@ -37,3 +37,24 @@ def test_load_resources_only_reads_declared_resources(data_root):
 
     write_skill(data_root, "p1", {"method": "m"})
     assert load_resources("p1", ["method", "../manifest"]) == {"method": "m"}
+
+
+def test_select_prompt_uses_configured_resource_range(data_root, monkeypatch):
+    from src import purpose_agent
+
+    monkeypatch.setattr(purpose_agent, "MIN_RESOURCES", 1)
+    monkeypatch.setattr(purpose_agent, "MAX_RESOURCES", 2)
+    manifest = write_skill(data_root, "p1", {"method": "m"})
+    llm = FakeLLM([{"selected_resources": ["method"]}])
+    purpose_agent.PurposeMatchingAgent(llm).select_resources("x", manifest)
+    system_prompt = llm.calls[0][0]
+    assert "Prefer 1-2 resources." in system_prompt
+    assert "{" + "max_resources}" not in system_prompt
+
+
+def test_every_prompt_version_file_loads():
+    from src.purpose_agent import PROMPTS_DIR, load_prompt
+
+    names = sorted(p.stem for p in PROMPTS_DIR.glob("*.txt"))
+    assert {"purpose_judge_v1", "purpose_select_v1"} <= set(names)
+    assert all(load_prompt(n).strip() for n in names)

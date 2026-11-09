@@ -2,12 +2,27 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+from pathlib import Path
 from typing import Any
 
 from .llm import LLMClient
 from .skills import discovery_view, get_manifest, load_resources
 
 logger = logging.getLogger(__name__)
+
+# Prompts are versioned files in git (src/prompts/<name>_vN.txt), like Agent 1's.
+# Editing a prompt means adding a new version, so runs stay comparable.
+PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
+SELECT_PROMPT = os.getenv("AGENT2_SELECT_PROMPT", "purpose_select_v1")
+JUDGE_PROMPT = os.getenv("AGENT2_JUDGE_PROMPT", "purpose_judge_v1")
+# How many resources the selection prompt asks for (MS2 value: 2-4).
+MIN_RESOURCES = int(os.getenv("AGENT2_MIN_RESOURCES", "2"))
+MAX_RESOURCES = int(os.getenv("AGENT2_MAX_RESOURCES", "4"))
+
+
+def load_prompt(name: str) -> str:
+    return (PROMPTS_DIR / f"{name}.txt").read_text(encoding="utf-8")
 
 
 class PurposeMatchingAgent:
@@ -16,24 +31,11 @@ class PurposeMatchingAgent:
 
     def select_resources(self, purpose: str, manifest: dict[str, Any]) -> list[str]:
         available = manifest.get("available_resources", [])
-        system = """
-You are the resource-selection stage of a research-paper matching agent.
-
-You first see only a Paper Skill's lightweight discovery information.
-Choose the MINIMUM set of detailed resources needed to judge whether the paper
-supports the user's experiment purpose.
-
-Return JSON:
-{
-  "selected_resources": ["method", "experiments", ...],
-  "reason": "short explanation"
-}
-
-Rules:
-- Only select from the provided available_resources.
-- Prefer 2-4 resources.
-- Do not select everything unless genuinely necessary.
-"""
+        system = (
+            load_prompt(SELECT_PROMPT)
+            .replace("{min_resources}", str(MIN_RESOURCES))
+            .replace("{max_resources}", str(MAX_RESOURCES))
+        )
         user = json.dumps(
             {
                 "experiment_purpose": purpose,
@@ -53,8 +55,9 @@ Rules:
                 if x in available
             ][:3]
         logger.info(
-            "Retrieval trace paper=%s selected_resources=%s",
+            "Retrieval trace paper=%s prompt=%s selected_resources=%s",
             manifest["paper_id"],
+            SELECT_PROMPT,
             selected,
         )
         return selected
@@ -64,20 +67,7 @@ Rules:
         selected = self.select_resources(purpose, manifest)
         context = load_resources(paper_id, selected)
 
-        system = """
-You judge whether a research paper is useful for a user's proposed experiment.
-
-Return JSON:
-{
-  "decision": "relevant" | "partially_relevant" | "not_relevant",
-  "reason": "clear user-facing explanation",
-  "useful_aspects": ["..."],
-  "mismatches_or_gaps": ["..."]
-}
-
-Ground the decision only in the supplied Paper Skill and loaded resources.
-Do not invent paper content.
-"""
+        system = load_prompt(JUDGE_PROMPT)
         user = json.dumps(
             {
                 "experiment_purpose": purpose,
@@ -90,6 +80,12 @@ Do not invent paper content.
         decision = result.get("decision")
         if decision not in {"relevant", "partially_relevant", "not_relevant"}:
             decision = "partially_relevant"
+        logger.info(
+            "Purpose decision paper=%s prompt=%s decision=%s",
+            paper_id,
+            JUDGE_PROMPT,
+            decision,
+        )
 
         return {
             "paper_id": paper_id,
