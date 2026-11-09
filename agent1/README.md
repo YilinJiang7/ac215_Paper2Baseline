@@ -14,7 +14,9 @@ This folder is new in Milestone 3.
 | Step 1, papers without one (candidates + model + repair) | `candidates.py`, `outline.py` | done |
 | Step 2 prompt builder and output schema (`unit_v1`) | `unit_prompt.py` | frozen after the length pilot |
 | Step 2 call and quote check (teacher and student) | `summarize.py` | done |
-| Step 3 merge and metadata | — | later |
+| Step 3 merge (unit results → `references/<tag>.json/.md`) | `merge.py` | done |
+| Step 3 metadata and `SKILL.md` (`meta_v1`) | `metadata.py` | done |
+| Wiring into `paper_processor` | — | next |
 
 ## Run step 1
 

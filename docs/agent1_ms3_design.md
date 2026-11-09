@@ -144,7 +144,7 @@ A quote is valid if the normalized quote is a **case-sensitive** substring of th
 - Secondary entries carry only the evidence quote, the facts relevant to that tag (`hyperparameter` → training and implementation; `dataset` → data; `metric` and `result` → results and experiments), and `see`, which points to the primary file.
 - `references/<tag>.md` is rendered from the JSON so the backend can load it unchanged.
 
-**Metadata (one call, `meta_v1`).** Input: front matter plus all unit summaries, not the full paper. Output: the same fields Milestone 2 produced apart from section summaries: `title, authors, description, overall_summary, capabilities, method_names, keywords`.
+**Metadata (one call, `meta_v1`, `agent1/metadata.py`).** Input: the extracted title, the first page (up to 300 words), the abstract and every unit summary in paper order, not the full paper. Model `gemini-3.8-flash` with thinking MEDIUM. Output: the same fields Milestone 2 produced apart from section summaries: `title, authors, description, overall_summary` (150–250 words), `capabilities, method_names, keywords`. Lists are de-duplicated and capped at 20 / 20 / 30, as in Milestone 2. `render_skill_md()` writes `SKILL.md` in the Milestone 2 layout. On SAC, DETR and MoCo, titles and authors matched the papers exactly.
 
 ### Paper Skill layout (`paper-skill-v2`)
 
@@ -159,10 +159,11 @@ skills/<paper_id>/<pipeline_version>/
 └── references/<tag>.json + .md
 ```
 
-`available_resources` in the manifest lists, for each tag, which units feed it:
+The backend reads `available_resources` as a **list of resource names** (`backend/src/skills.py`, `purpose_agent.py`, `code_agent.py`), so the manifest keeps that list for compatibility and records which units feed each resource under a separate key, `resource_units`:
 
 ```json
-"available_resources": {
+"available_resources": ["method", "training"],
+"resource_units": {
   "method":   {"primary": ["u3"], "secondary": []},
   "training": {"primary": ["u3b"], "secondary": ["u4"]}
 }
