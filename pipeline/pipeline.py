@@ -1,6 +1,6 @@
 """Vertex AI pipeline for the Agent 1 unit summarizer (MS3 requirement 3).
 
-    data steps (Tong)  ->  tune  ->  evaluate (Hazel)
+    data steps  ->  tune  ->  evaluate
 
 Each step runs in a container. The tuning step runs finetune/src/tune.py from
 the image built by pipeline/cloudbuild.yaml: it starts a Vertex AI tuning job on
@@ -53,12 +53,12 @@ def summarizer_pipeline(
     epochs: int = 2,
     adapter_size: int = 4,
 ):
-    # Data steps go here (Tong): step 1 -> teacher labels -> build_jsonl, whose
+    # Data steps go here: step 1 -> teacher labels -> build_jsonl, whose
     # outputs replace the train_uri / val_uri parameters.
     tune = tune_op(
         train_uri=train_uri, val_uri=val_uri, base_model=base_model,
         epochs=epochs, adapter_size=adapter_size,
     ).set_display_name("tune summarizer")
     tune.set_caching_options(False)  # each run should start a real tuning job
-    # Evaluation goes here (Hazel): base vs tuned on the test units, reading
+    # Evaluation goes here: base vs tuned on the test units, reading
     # the endpoint from tune.outputs["result"].
