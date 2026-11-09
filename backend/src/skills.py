@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
-SKILLS_DIR = Path("/data/skills")
+DATA_ROOT = Path(os.getenv("DATA_ROOT", "/data"))
+SKILLS_DIR = DATA_ROOT / "skills"
 
 
 def list_manifests() -> list[dict[str, Any]]:

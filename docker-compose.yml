@@ -24,8 +24,12 @@ services:
       - .env
     environment:
       PAPER_PROCESSOR_URL: http://paper-processor:8001
+      # Agents 2 and 3 call Gemini on Vertex AI with the same credentials as Agent 1.
+      GOOGLE_CLOUD_PROJECT: paper2baseline
+      GOOGLE_APPLICATION_CREDENTIALS: /secrets/adc.json
     volumes:
       - shared-data:/data
+      - ${HOME}/.config/gcloud/application_default_credentials.json:/secrets/adc.json:ro
     depends_on:
       - paper-processor
     ports:

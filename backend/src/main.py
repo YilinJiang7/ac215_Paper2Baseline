@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from typing import Any
 
 import requests
@@ -21,6 +22,9 @@ logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Paper2Baseline Agent Backend", version="0.1.0")
 PROCESSOR_URL = os.getenv("PAPER_PROCESSOR_URL", "http://paper-processor:8001")
+# MS3 Agent 1 makes one LLM call per paper unit, so a paper can take minutes.
+PROCESSOR_TIMEOUT = float(os.getenv("PAPER_PROCESSOR_TIMEOUT", "600"))
+RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 @app.get("/health")
@@ -59,7 +63,7 @@ async def pipeline(
                         "application/pdf",
                     )
                 },
-                timeout=180,
+                timeout=PROCESSOR_TIMEOUT,
             )
             response.raise_for_status()
         except Exception as exc:
@@ -107,6 +111,9 @@ async def pipeline(
 
 @app.get("/generated/{run_id}/download")
 def download_generated(run_id: str) -> Response:
+    # Reject ".." and other odd ids so the endpoint can only zip a generated run.
+    if not RUN_ID_PATTERN.match(run_id):
+        raise HTTPException(status_code=404, detail="Unknown generated run.")
     try:
         payload = zip_generated_run(run_id)
     except FileNotFoundError:

@@ -16,7 +16,7 @@ from .llm import LLMClient
 from .skills import discovery_view, get_manifest, load_resources
 
 logger = logging.getLogger(__name__)
-GENERATED_DIR = Path("/data/generated")
+GENERATED_DIR = Path(os.getenv("DATA_ROOT", "/data")) / "generated"
 GENERATED_DIR.mkdir(parents=True, exist_ok=True)
 
 
