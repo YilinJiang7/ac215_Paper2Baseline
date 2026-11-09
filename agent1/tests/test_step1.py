@@ -138,3 +138,17 @@ def test_clean_drops_unquoted_facts_and_disallowed_tags():
     assert [f.text for f in cleaned.facts] == ["lr 3e-4"]
     assert [t.tag for t in cleaned.secondary_tags] == ["training"]
     assert stats["facts_valid"] == 1 and stats["facts_total"] == 3
+
+
+# ---------------------------------------------------------------- model output parsing
+def test_parse_accepts_raw_control_characters():
+    from agent1.llm import parse
+    from agent1.unit_prompt import UnitOutput
+
+    # what failed for 2006.04779:u13: a raw 0x14 (math-font bracket) inside a quote
+    text = '{"summary": "Proof.", "facts": [{"type": "other", "label": "bound", ' \
+           '"text": "x", "quote": "the bound \x14 holds for all states s"}], "secondary_tags": []}'
+    with pytest.raises(Exception):
+        UnitOutput.model_validate_json(text)  # the old strict parsing
+    out = parse(text, UnitOutput)
+    assert out.facts[0].quote == "the bound \x14 holds for all states s"

@@ -249,6 +249,6 @@ Step 1, the prompt builder, normalization and the quote check live in one module
 ## 10. Open items
 
 - Page-window size for the long-span repair. The code currently sends at most 400 lines per long span (`REPAIR_MAX_LINES` in `agent1/outline.py`) as a placeholder.
-- Final length-rule numbers, from the pilot.
 - Evaluation metrics and the interface for Hezi's harness.
+- Math-font control characters: PyMuPDF extracts LaTeX math glyphs such as large brackets as control characters (0x00–0x1F), which appear in 40+ of the 329 `outline_v1` units. A raw one copied into the model's JSON made one teacher label fail (CQL "C Theorem Proofs"); `agent1/llm.py` now parses model JSON with `strict=False`, so this no longer fails. Removing or mapping these characters in `normalize()` would change unit text, so it belongs in `outline_v2` / `unit_v2` together with relabelling.
 - Two-column reading order: native order reads correctly on the papers checked so far. Check column continuity on papers without an embedded outline as well. Some fonts lose ligatures in extraction ("Tis" for "This"); quotes still match because they are checked against the same text.

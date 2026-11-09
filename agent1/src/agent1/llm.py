@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 from typing import TypeVar
@@ -43,4 +44,11 @@ def structured(model: str, system: str, user: str, schema: type[T],
             thinking_config=types.ThinkingConfig(thinking_level=thinking),
         ),
     )
-    return schema.model_validate_json(resp.text)
+    return parse(resp.text, schema)
+
+
+def parse(text: str, schema: type[T]) -> T:
+    """Parse model JSON leniently. PDF math fonts extract as control characters
+    (0x00-0x1F), and the model sometimes copies one unescaped into a quote, which
+    strict JSON rejects. strict=False accepts them inside strings."""
+    return schema.model_validate(json.loads(text, strict=False))
