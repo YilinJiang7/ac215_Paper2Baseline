@@ -152,3 +152,33 @@ def test_parse_accepts_raw_control_characters():
         UnitOutput.model_validate_json(text)  # the old strict parsing
     out = parse(text, UnitOutput)
     assert out.facts[0].quote == "the bound \x14 holds for all states s"
+
+
+# ---------------------------------------------------------------- abstract boundary (outline_v2)
+def _abstract(lines: list[str]) -> str:
+    from agent1.units import abstract_end
+
+    full = "\n".join(lines) + "\n"
+    return full[: abstract_end(full, 0, len(full))]
+
+
+def test_abstract_stops_before_page1_figure():
+    # DrQ-v2: chart axis labels follow the abstract on page 1
+    text = _abstract(["Abstract", "We present DrQ-v2, a model-free RL algorithm.", "It is simple.",
+                      "0.0", "0.5", "1.0", "Frames (x106)", "Figure 1: DrQ-v2 is efficient."])
+    assert text.rstrip().endswith("It is simple.")
+
+
+def test_abstract_stops_at_caption_and_contents():
+    # Decision Transformer: caption, footnote, arXiv stamp and a printed table of contents
+    text = _abstract(["Abstract", "We introduce a framework.", "Figure 1: Decision Transformer architecture.",
+                      "arXiv:2106.01345v2 [cs.LG] 24 Jun 2021", "Contents", "1", "Introduction", "3"])
+    assert text.rstrip().endswith("We introduce a framework.")
+
+
+def test_normal_abstract_is_unchanged():
+    # SimCLR: narrow two-column lines, one short paragraph end, no figure
+    lines = ["Abstract", "This paper presents SimCLR: a simple framework", "for contrastive learning.",
+             "labels.", "We show that (1) composition of augmentations", "matters a lot."]
+    full = "\n".join(lines) + "\n"
+    assert _abstract(lines) == full

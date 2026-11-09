@@ -41,7 +41,7 @@ Every secondary tag carries an exact quote as evidence. A unit tagged `other` ke
 4. **Call 1.** The model sees each candidate with its page, font size relative to body text, bold flag, parsed number, and one line of context before and after. It returns headings by candidate ID, with level and primary tag, plus optional `suspected_missing` gaps. Output is enforced with `response_schema`.
 5. **Validate in code.** Check that IDs exist and are in document order and that levels never skip (1 → 3). Look for numbering gaps (1, 2, 4) and long spans (a leaf span over `split_tokens` or any span over 25% of the paper).
 6. **Call 2, only if validation finds problems.** For a numbering gap, code greps the span for the missing number and sends the new candidates. For a long span, code sends the span as numbered lines (`L142: ...`). The model answers with candidate IDs or line numbers. At most one repair round; anything still broken is recorded under `flags`.
-7. **Cut units.** Code cuts text between accepted headings. Spans must tile the whole text with no gaps or overlaps; a unit test enforces this.
+7. **Cut units.** Code cuts text between accepted headings. Spans must tile the whole text with no gaps or overlaps; a unit test enforces this. The abstract runs from the "Abstract" line to the first heading, but stops earlier at a page-1 figure (a run of short fragment lines), a figure or table caption, a printed table of contents or the arXiv stamp (`outline_v2`). What follows it until the first heading is a skipped front-matter unit.
 
 Rules given to the model: levels are integers 1–6. A bold phrase that continues as a sentence on the same line (`Classification Objective Function. We con-`) is body text, not a heading.
 
@@ -174,7 +174,7 @@ skills/<paper_id>/<pipeline_version>/
 
 | Name | Covers | Current |
 |---|---|---|
-| `outline_version` | step 1 rules, prompt and repair logic | `outline_v1` |
+| `outline_version` | step 1 rules, prompt and repair logic | `outline_v2` in code; the uploaded training data is `outline_v1` |
 | `unit_version` | step 2 prompt, input template, output schema, normalization, length rule | `unit_v1` |
 | `meta_version` | step 3 metadata prompt | `meta_v1` |
 | `schema_version` | Paper Skill folder layout | `paper-skill-v2` |
@@ -250,5 +250,6 @@ Step 1, the prompt builder, normalization and the quote check live in one module
 
 - Page-window size for the long-span repair. The code currently sends at most 400 lines per long span (`REPAIR_MAX_LINES` in `agent1/outline.py`) as a placeholder.
 - Evaluation metrics and the interface for Hezi's harness.
+- Abstract boundary (fixed in `outline_v2`): in `outline_v1`, Decision Transformer's abstract unit also held a figure, its caption and a printed table of contents (953 words), and DrQ-v2's held Figure 1's chart text (455 words). `outline_v2` ends the abstract at those markers; the other 28 abstracts are unchanged. The `outline_v1` training data and labels were kept: abstracts are not summarized, and only the prompt context of these two papers (val and test, no train) contained the extra text.
 - Math-font control characters: PyMuPDF extracts LaTeX math glyphs such as large brackets as control characters (0x00–0x1F), which appear in 40+ of the 329 `outline_v1` units. A raw one copied into the model's JSON made one teacher label fail (CQL "C Theorem Proofs"); `agent1/llm.py` now parses model JSON with `strict=False`, so this no longer fails. Removing or mapping these characters in `normalize()` would change unit text, so it belongs in `outline_v2` / `unit_v2` together with relabelling.
 - Two-column reading order: native order reads correctly on the papers checked so far. Check column continuity on papers without an embedded outline as well. Some fonts lose ligatures in extraction ("Tis" for "This"); quotes still match because they are checked against the same text.
