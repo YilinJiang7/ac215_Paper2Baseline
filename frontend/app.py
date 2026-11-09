@@ -100,13 +100,24 @@ if result:
                 st.caption(repo.get("reason", ""))
     else:
         generated = code_result["generated"]
-        st.success("No sufficiently strong existing repository was found. Generated an initial codebase.")
+        st.success("Generated a codebase and completed a review pass.")
         st.write(generated.get("summary", ""))
 
         if generated.get("assumptions"):
-            st.write("**Assumptions / TODOs**")
+            st.write("**Assumptions**")
             for x in generated["assumptions"]:
                 st.write(f"- {x}")
+
+        review = generated.get("review")
+        if review:
+            with st.expander("Code review", expanded=review.get("status") == "needs_attention"):
+                for change in review.get("changes", []):
+                    st.write(f"- {change}")
+                for issue in review.get("unresolved", []):
+                    st.warning(issue)
+                for error in review.get("python_syntax_errors", []):
+                    st.warning(f"{error['path']}:{error['line']}: {error['message']}")
+                st.caption("Code was reviewed; the generated program has not been executed.")
 
         st.write("**Generated files**")
         st.code("\n".join(generated.get("files", [])))

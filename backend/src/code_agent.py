@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import io
 import json
 import logging
@@ -18,6 +19,34 @@ from .skills import discovery_view, get_manifest, load_resources
 logger = logging.getLogger(__name__)
 GENERATED_DIR = Path(os.getenv("DATA_ROOT", "/data")) / "generated"
 GENERATED_DIR.mkdir(parents=True, exist_ok=True)
+PROMPTS_DIR = Path(__file__).parent / "prompts" / "code"
+
+
+def _prompt(name: str) -> str:
+    return (PROMPTS_DIR / f"{name}.txt").read_text(encoding="utf-8").strip()
+
+
+def _files(result: dict[str, Any]) -> dict[str, str]:
+    """Validate a complete model file bundle before persisting any of it."""
+    files = {}
+    for item in result.get("files", []):
+        rel = str(item.get("path", "")).strip().replace("\\", "/")
+        path = Path(rel)
+        if (not rel or path.is_absolute() or ".." in path.parts or ":" in rel or "\x00" in rel
+                or path.name == "_review.json"
+                or path.name.startswith(("_generation_", "_writer_", "_review_"))):
+            raise ValueError(f"Unsafe or reserved generated file path: {rel!r}")
+        rel = path.as_posix()
+        content = item.get("content")
+        if rel == "." or rel in files or not isinstance(content, str) or not content.strip():
+            raise ValueError(f"Invalid or duplicate generated file: {rel!r}")
+        files[rel] = content
+    if not {"README.md", "pyproject.toml"}.issubset(files):
+        raise ValueError("Generated codebase must contain README.md and pyproject.toml")
+    for rel in files:
+        if any(parent.as_posix() in files for parent in Path(rel).parents if parent.as_posix() != "."):
+            raise ValueError(f"Generated file/directory conflict: {rel}")
+    return files
 
 
 def _github_candidates_from_paper(manifest: dict[str, Any]) -> list[dict[str, Any]]:
@@ -154,9 +183,10 @@ are not shown. confidence must be between 0 and 1.
         self,
         purpose: str,
         manifests: list[dict[str, Any]],
+        draft: dict[str, Any] | None = None,
     ) -> dict[str, list[str]]:
         system = """
-You are selecting paper resources needed to write an initial research codebase.
+You are selecting paper resources needed to implement a complete research codebase.
 
 For each paper, choose the MINIMUM useful resources from its available_resources.
 Usually method, architecture, data, training, experiments, and implementation
@@ -171,13 +201,15 @@ Return JSON:
 
 Only return resource names that are actually available for that paper.
 """
-        user = json.dumps(
-            {
-                "experiment_purpose": purpose,
-                "papers": [discovery_view(m) for m in manifests],
-            },
-            ensure_ascii=False,
-        )
+        if draft is not None:
+            system = _prompt("code_review_select_v1")
+        context = {
+            "experiment_purpose": purpose,
+            "papers": [discovery_view(m) for m in manifests],
+        }
+        if draft is not None:
+            context["draft"] = draft
+        user = json.dumps(context, ensure_ascii=False)
         result = self.llm.json(system, user)
         requested = result.get("papers", {}) or {}
 
@@ -203,11 +235,17 @@ Only return resource names that are actually available for that paper.
                 ][:5]
             selected[paper_id] = names
             logger.info(
-                "Code-generation retrieval trace paper=%s selected_resources=%s",
+                "Code-agent retrieval stage=%s paper=%s selected_resources=%s",
+                "reviewer" if draft is not None else "writer",
                 paper_id,
                 names,
             )
         return selected
+
+    def _evidence(self, manifests: list[dict[str, Any]], selected: dict[str, list[str]]) -> dict:
+        return {m["paper_id"]: {"skill": discovery_view(m),
+                                "resources": load_resources(m["paper_id"], selected[m["paper_id"]])}
+                for m in manifests}
 
     def generate_codebase(
         self,
@@ -215,43 +253,7 @@ Only return resource names that are actually available for that paper.
         manifests: list[dict[str, Any]],
     ) -> dict[str, Any]:
         selected = self.select_generation_resources(purpose, manifests)
-        evidence = {}
-        for manifest in manifests:
-            pid = manifest["paper_id"]
-            evidence[pid] = {
-                "skill": discovery_view(manifest),
-                "resources": load_resources(pid, selected[pid]),
-            }
-
-        system = """
-You generate a SMALL, INITIAL research codebase skeleton from supplied paper
-summaries/resources and a user experiment purpose.
-
-This milestone does NOT execute or verify the code.
-
-Return JSON exactly in this shape:
-{
-  "project_name": "short-safe-name",
-  "summary": "what this initial codebase implements",
-  "assumptions": ["important missing details or approximations"],
-  "files": [
-    {
-      "path": "relative/path.ext",
-      "content": "complete file content"
-    }
-  ]
-}
-
-Requirements:
-- Generate a coherent but intentionally minimal prototype.
-- Include README.md and pyproject.toml.
-- Prefer Python.
-- Include config or CLI parameters for important hyperparameters.
-- Do not fabricate paper details. If details are missing, expose them as TODOs or
-  assumptions in README/config instead of pretending they are known.
-- Do not include secrets/API keys.
-- Use only safe relative file paths.
-"""
+        evidence = self._evidence(manifests, selected)
         user = json.dumps(
             {
                 "experiment_purpose": purpose,
@@ -259,30 +261,55 @@ Requirements:
             },
             ensure_ascii=False,
         )
-        result = self.llm.json(system, user, temperature=0.2)
+        draft = self.llm.json(_prompt("code_writer_v1"), user, temperature=0.2)
+        _files(draft)
+        # Reviewer selects resources independently using the actual draft.
+        review_selected = self.select_generation_resources(purpose, manifests, draft=draft)
+        review_user = json.dumps({"experiment_purpose": purpose, "draft": draft,
+                                  "paper_evidence": self._evidence(manifests, review_selected)}, ensure_ascii=False)
+        result = self.llm.json(_prompt("code_reviewer_v1"), review_user, temperature=0.1)
+        final_files = _files(result)
+        review = result.get("review")
+        if not isinstance(review, dict) or any(
+            not isinstance(review.get(key), list) or any(not isinstance(v, str) for v in review[key])
+            for key in ("changes", "unresolved")
+        ):
+            raise ValueError("Reviewer must return changes and unresolved lists")
+        syntax_errors = []
+        for rel, content in final_files.items():
+            if rel.endswith(".py"):
+                try:
+                    ast.parse(content, filename=rel)
+                except SyntaxError as exc:
+                    syntax_errors.append({"path": rel, "line": exc.lineno, "message": exc.msg})
 
         run_id = uuid.uuid4().hex[:12]
         out_dir = GENERATED_DIR / run_id
         out_dir.mkdir(parents=True, exist_ok=True)
 
         written = []
-        for item in result.get("files", []):
-            rel = str(item.get("path", "")).strip().replace("\\", "/")
-            content = str(item.get("content", ""))
-            if not rel or rel.startswith("/") or ".." in Path(rel).parts:
-                continue
+        for rel, content in final_files.items():
             path = out_dir / rel
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
             written.append(rel)
+        (out_dir / "_writer_draft.json").write_text(json.dumps(draft, indent=2, ensure_ascii=False), encoding="utf-8")
+        review_record = {**review, "selected_resources": review_selected,
+                         "python_syntax_errors": syntax_errors, "code_executed": False,
+                         "status": "needs_attention" if review["unresolved"] or syntax_errors else "reviewed"}
+        (out_dir / "_review.json").write_text(json.dumps(review_record, indent=2, ensure_ascii=False), encoding="utf-8")
 
         metadata = {
             "run_id": run_id,
             "created_at": datetime.now(timezone.utc).isoformat(),
-            "openai_model": os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
+            "provider": getattr(self.llm, "provider", "unknown"),
+            "model": getattr(self.llm, "model", "unknown"),
             "experiment_purpose": purpose,
             "paper_ids": [m["paper_id"] for m in manifests],
             "selected_resources": selected,
+            "review": review_record,
+            "prompt_versions": {"writer": "code_writer_v1", "review_select": "code_review_select_v1",
+                                "reviewer": "code_reviewer_v1"},
             "summary": result.get("summary", ""),
             "assumptions": result.get("assumptions", []),
             "files": written,
