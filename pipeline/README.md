@@ -3,16 +3,29 @@
 MS3 requirement 3: an automated workflow on Vertex AI Pipelines (Kubeflow Pipelines v2).
 
 ```
-data steps (Tong)  ->  tune  ->  evaluate (Hazel)
+data steps  ->  tune  ->  evaluate
 ```
 
 | Step | Status | Runs |
 |---|---|---|
-| Data: step 1 → teacher labels → `build_jsonl` | to be added (Tong) | until then the pipeline starts from `datasets/finetune-v1/vertex/unit_v1/` |
+| Data: step 1 → teacher labels → `build_jsonl` | not added yet | until then the pipeline starts from `datasets/finetune-v1/vertex/unit_v1/` |
 | Tune | done | `finetune/src/tune.py submit --wait` in the `finetune` image: starts a Vertex AI tuning job, waits, outputs job, model and endpoint |
-| Evaluate base vs tuned | to be added (Hazel) | reads the endpoint from the tune step's output |
+| Evaluate base vs tuned | not added yet | reads the endpoint from the tune step's output |
 
 This folder is new in Milestone 3.
+
+## GCP resources
+
+Set up in project `paper2baseline` for this pipeline; the registry is meant to be shared with deployment.
+
+| Resource | Details |
+|---|---|
+| APIs | Vertex AI (`aiplatform`), Artifact Registry (`artifactregistry`), Cloud Build (`cloudbuild`). The Cloud Run API is not enabled yet. |
+| Docker repository | `paper2baseline` in `us-central1` (Artifact Registry): `us-central1-docker.pkg.dev/paper2baseline/paper2baseline/`. Holds `finetune:latest`, the tune step's image. Other services can push their images here too. |
+| Service account | `paper2baseline-runtime@paper2baseline.iam.gserviceaccount.com`. Pipeline steps run as this account. It has object access on the bucket, but it still needs **Vertex AI User** (`roles/aiplatform.user`) on the project before the pipeline can start a tuning job. Only a project owner can grant it. |
+| Pipeline root | `gs://paper2baseline-data-2026/pipelines` |
+
+Local development and testing use your own Application Default Credentials (`gcloud auth application-default login`), not this service account.
 
 ## Image
 
