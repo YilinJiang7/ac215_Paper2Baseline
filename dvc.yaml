@@ -1,0 +1,68 @@
+# Data pipeline for fine-tuning dataset finetune-v1 (docs/agent1_ms3_design.md, section 7).
+#
+# Prompts and code stay in git; DVC tracks the data each stage produces and
+# records which code, prompts and inputs produced it. Editing a prompt or a
+# script marks every downstream stage as stale (`dvc status`), and
+# `dvc repro` regenerates only those stages. Remote: gs://paper2baseline-data-2026/dvc-store
+#
+# The existing outputs were recorded with `dvc commit`, not regenerated:
+# step 1 reruns can differ slightly, and labelling costs model calls.
+# Model names and length settings are constants in summarize.py and
+# unit_prompt.py, so those files are listed as dependencies.
+
+stages:
+  papers:  # select and verify the 30 papers, download PDFs (needs huggingface.co and arxiv.org)
+    wdir: finetune_data
+    cmd: uv run python src/select_papers.py
+    deps:
+      - papers_candidates.csv
+      - src/select_papers.py
+    outs:
+      - data/finetune-v1/pdfs
+
+  outline:  # step 1: headings and summary units (Gemini tags headings)
+    wdir: agent1
+    cmd: uv run python -m agent1.build_units --pdf-dir ../finetune_data/data/finetune-v1/pdfs --out ../finetune/data/step1
+    deps:
+      - ../finetune_data/data/finetune-v1/pdfs
+      - src/agent1/build_units.py
+      - src/agent1/text.py
+      - src/agent1/normalize.py
+      - src/agent1/candidates.py
+      - src/agent1/outline.py
+      - src/agent1/units.py
+      - src/agent1/llm.py
+      - src/agent1/prompts/outline_v1.txt
+      - src/agent1/prompts/outline_tags_v1.txt
+      - src/agent1/prompts/outline_repair_v1.txt
+    outs:
+      - ../finetune/data/step1/outlines
+      - ../finetune/data/step1/units
+
+  label:  # teacher labels (gemini-3.8-flash, thinking HIGH), all splits
+    wdir: finetune
+    cmd: uv run python src/label_units.py --step1 data/step1
+    deps:
+      - data/step1/outlines
+      - data/step1/units
+      - ../finetune_data/dataset/finetune-v1/split.json
+      - src/label_units.py
+      - ../agent1/src/agent1/summarize.py
+      - ../agent1/src/agent1/unit_prompt.py
+      - ../agent1/src/agent1/normalize.py
+      - ../agent1/src/agent1/llm.py
+      - ../agent1/src/agent1/prompts/unit_v1.txt
+    outs:
+      - data/labels/unit_v1
+
+  build_jsonl:  # Vertex AI tuning files; test papers are dropped
+    wdir: finetune
+    cmd: uv run python src/build_jsonl.py --labels data/labels/unit_v1
+    deps:
+      - data/labels/unit_v1
+      - ../finetune_data/dataset/finetune-v1/split.json
+      - src/build_jsonl.py
+      - ../agent1/src/agent1/unit_prompt.py
+      - ../agent1/src/agent1/prompts/unit_v1.txt
+    outs:
+      - data/unit_v1
