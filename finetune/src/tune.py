@@ -13,6 +13,11 @@ Credentials locally and the attached service account on Vertex AI.
     uv run python src/tune.py log <job_name>             # log job to W&B
     uv run python src/tune.py ask <endpoint> "<build_unit_prompt() output>"
 
+As a pipeline step (pipeline/pipeline.py): tune on given files, wait, write the result:
+
+    python src/tune.py submit --train-uri gs://.../train.jsonl --val-uri gs://.../val.jsonl \
+        --wait --output /tmp/outputs/result.json
+
 Each submit writes runs/<display_name>.json so a run can be traced and repeated.
 """
 
@@ -76,8 +81,8 @@ def submit(args: argparse.Namespace) -> None:
         "display_name": display_name,
         "base_model": args.base_model,
         "location": LOCATION,
-        "train_uri": f"{data}/train.jsonl",
-        "val_uri": f"{data}/val.jsonl",
+        "train_uri": args.train_uri or f"{data}/train.jsonl",
+        "val_uri": args.val_uri or f"{data}/val.jsonl",
         "epochs": args.epochs,
         "adapter_size": args.adapter_size,
         "learning_rate_multiplier": args.lr_mult,
@@ -105,6 +110,19 @@ def submit(args: argparse.Namespace) -> None:
     (RUNS_DIR / f"{display_name}.json").write_text(json.dumps(run, indent=2) + "\n")
     print(f"submitted {job.name} ({state_name(job)})")
 
+    if args.wait:
+        job = poll(job.name, args.every)
+        run.update(state=state_name(job),
+                   tuned_model=job.tuned_model.model if job.tuned_model else None,
+                   endpoint=job.tuned_model.endpoint if job.tuned_model else None,
+                   gcs_metrics_uri=job.gcs_metrics_uri)
+        try_log(job.name)
+        if args.output:
+            Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.output).write_text(json.dumps(run, indent=2) + "\n")
+        if run["state"] != "JOB_STATE_SUCCEEDED":
+            raise SystemExit(f"tuning job ended in {run['state']}: {job.error}")
+
 
 # ---------------------------------------------------------------- status / wait
 def status(args: argparse.Namespace) -> types.TuningJob:
@@ -120,12 +138,26 @@ def status(args: argparse.Namespace) -> types.TuningJob:
     return job
 
 
+def poll(job_name: str, every: int) -> types.TuningJob:
+    while state_name(job := client().tunings.get(name=job_name)) not in DONE_STATES:
+        print(f"{datetime.now():%H:%M} {state_name(job)}", flush=True)
+        time.sleep(every)
+    return job
+
+
+def try_log(job_name: str) -> None:
+    """Log to W&B when credentials exist (locally: `wandb login`; in a pipeline:
+    WANDB_API_KEY). A missing key must not fail a tuning run that succeeded."""
+    try:
+        log(argparse.Namespace(job=job_name))
+    except Exception as e:
+        print(f"W&B logging skipped ({type(e).__name__}: {e}); run `tune.py log {job_name}` later")
+
+
 def wait(args: argparse.Namespace) -> None:
-    while state_name(job := client().tunings.get(name=args.job)) not in DONE_STATES:
-        print(f"{datetime.now():%H:%M} {state_name(job)}")
-        time.sleep(args.every)
+    poll(args.job, args.every)
     status(args)
-    log(args)
+    try_log(args.job)
 
 
 # ---------------------------------------------------------------- W&B
@@ -202,6 +234,14 @@ def ask(args: argparse.Namespace) -> None:
     print(resp.text)
 
 
+def whole_number(s: str) -> int:
+    """'2' or '2.0' -> 2 (Vertex AI Pipelines can render integer parameters as '2.0')."""
+    f = float(s)
+    if not f.is_integer():
+        raise argparse.ArgumentTypeError(f"expected a whole number, got {s}")
+    return int(f)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -211,9 +251,14 @@ def main() -> None:
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("--name")
     s.add_argument("--base-model", default=DEFAULTS["base_model"])
-    s.add_argument("--epochs", type=int, default=DEFAULTS["epochs"])
-    s.add_argument("--adapter-size", type=int, choices=sorted(ADAPTER_SIZES), default=DEFAULTS["adapter_size"])
+    s.add_argument("--epochs", type=whole_number, default=DEFAULTS["epochs"])
+    s.add_argument("--adapter-size", type=whole_number, choices=sorted(ADAPTER_SIZES), default=DEFAULTS["adapter_size"])
     s.add_argument("--lr-mult", type=float, default=DEFAULTS["learning_rate_multiplier"])
+    s.add_argument("--train-uri", help="override the training file (pipeline step)")
+    s.add_argument("--val-uri", help="override the validation file (pipeline step)")
+    s.add_argument("--wait", action="store_true", help="poll until the job finishes")
+    s.add_argument("--every", type=int, default=120, help="seconds between polls with --wait")
+    s.add_argument("--output", help="with --wait: write the result (job, endpoint, state) here")
     s.set_defaults(fn=submit)
 
     for name, fn in (("status", status), ("log", log)):

@@ -1,0 +1,101 @@
+# PIPELINE DEFINITION
+# Name: paper2baseline-summarizer
+# Description: Tune (and later evaluate) the Agent 1 unit summarizer
+# Inputs:
+#    adapter_size: int [Default: 4.0]
+#    base_model: str [Default: 'gemini-3.5-flash-lite']
+#    epochs: int [Default: 2.0]
+#    train_uri: str [Default: 'gs://paper2baseline-data-2026/datasets/finetune-v1/vertex/unit_v1/train.jsonl']
+#    val_uri: str [Default: 'gs://paper2baseline-data-2026/datasets/finetune-v1/vertex/unit_v1/val.jsonl']
+components:
+  comp-tune-op:
+    executorLabel: exec-tune-op
+    inputDefinitions:
+      parameters:
+        adapter_size:
+          parameterType: NUMBER_INTEGER
+        base_model:
+          parameterType: STRING
+        epochs:
+          parameterType: NUMBER_INTEGER
+        train_uri:
+          parameterType: STRING
+        val_uri:
+          parameterType: STRING
+    outputDefinitions:
+      parameters:
+        result:
+          parameterType: STRING
+deploymentSpec:
+  executors:
+    exec-tune-op:
+      container:
+        args:
+        - --train-uri
+        - '{{$.inputs.parameters[''train_uri'']}}'
+        - --val-uri
+        - '{{$.inputs.parameters[''val_uri'']}}'
+        - --base-model
+        - '{{$.inputs.parameters[''base_model'']}}'
+        - --epochs
+        - '{{$.inputs.parameters[''epochs'']}}'
+        - --adapter-size
+        - '{{$.inputs.parameters[''adapter_size'']}}'
+        - --wait
+        - --every
+        - '60'
+        - --output
+        - '{{$.outputs.parameters[''result''].output_file}}'
+        command:
+        - python
+        - src/tune.py
+        - submit
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/finetune:latest
+pipelineInfo:
+  description: Tune (and later evaluate) the Agent 1 unit summarizer
+  name: paper2baseline-summarizer
+root:
+  dag:
+    tasks:
+      tune-op:
+        cachingOptions: {}
+        componentRef:
+          name: comp-tune-op
+        inputs:
+          parameters:
+            adapter_size:
+              componentInputParameter: adapter_size
+            base_model:
+              componentInputParameter: base_model
+            epochs:
+              componentInputParameter: epochs
+            train_uri:
+              componentInputParameter: train_uri
+            val_uri:
+              componentInputParameter: val_uri
+        taskInfo:
+          name: tune summarizer
+  inputDefinitions:
+    parameters:
+      adapter_size:
+        defaultValue: 4.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      base_model:
+        defaultValue: gemini-3.5-flash-lite
+        isOptional: true
+        parameterType: STRING
+      epochs:
+        defaultValue: 2.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      train_uri:
+        defaultValue: gs://paper2baseline-data-2026/datasets/finetune-v1/vertex/unit_v1/train.jsonl
+        isOptional: true
+        parameterType: STRING
+      val_uri:
+        defaultValue: gs://paper2baseline-data-2026/datasets/finetune-v1/vertex/unit_v1/val.jsonl
+        isOptional: true
+        parameterType: STRING
+schemaVersion: 2.1.0
+sdkVersion: kfp-2.18.0

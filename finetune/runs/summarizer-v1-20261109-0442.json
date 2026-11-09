@@ -1,0 +1,14 @@
+{
+  "display_name": "summarizer-v1-20261109-0442",
+  "base_model": "gemini-3.5-flash-lite",
+  "location": "us",
+  "train_uri": "gs://paper2baseline-data-2026/datasets/finetune-v1/vertex/unit_v1/train.jsonl",
+  "val_uri": "gs://paper2baseline-data-2026/datasets/finetune-v1/vertex/unit_v1/val.jsonl",
+  "epochs": 2,
+  "adapter_size": 4,
+  "learning_rate_multiplier": 1.0,
+  "prompt_version": "unit_v1",
+  "job_name": "projects/959795059814/locations/us/tuningJobs/6959540267426775040",
+  "submitted_at": "20261109-0442",
+  "state": "JOB_STATE_PENDING"
+}

@@ -1,0 +1,10 @@
+# Build context is the repository root; send only what the image needs.
+*
+!agent1/
+!finetune/
+agent1/.venv
+finetune/.venv
+finetune/data/
+finetune/wandb/
+**/__pycache__/
+**/.pytest_cache/

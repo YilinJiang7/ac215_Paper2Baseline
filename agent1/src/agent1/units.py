@@ -17,6 +17,32 @@ from .outline import Heading, Outline
 SPLIT_TOKENS = 6000
 CHARS_PER_TOKEN = 4
 _ABSTRACT = re.compile(r"^\s*abstract\b", re.I | re.M)
+# lines after which the abstract is over: a figure or table caption, a printed
+# table of contents, or the arXiv side stamp
+_ABSTRACT_STOP = re.compile(r"^\s*((figure|fig\.|table)\s*\d+\s*[:.]|(table of )?contents\s*$|arxiv:\d{4}\.\d{4,5})", re.I)
+SHORT_LINE = 15  # chars; figure fragments ("R", "0.5", "emb. + pos. enc.") are short
+SHORT_RUN = 3  # this many short lines in a row means a figure, not the end of a paragraph
+
+
+def abstract_end(full: str, start: int, end: int) -> int:
+    """Where the abstract stops, between its "Abstract" line and the first heading.
+
+    Usually that is the first heading itself. On some papers page 1 also holds a
+    figure (its text extracts as runs of short fragments), a caption or a printed
+    table of contents (Decision Transformer), which must not count as abstract.
+    """
+    lines, offset, offsets = full[start:end].split("\n"), start, []
+    for line in lines:
+        offsets.append(offset)
+        offset += len(line) + 1
+    for i, line in enumerate(lines[1:], 1):  # line 0 is "Abstract"
+        nxt = [l.strip() for l in lines[i : i + SHORT_RUN]]
+        # a short line that ends a sentence is the abstract's last line, not a figure
+        figure = (len(nxt) == SHORT_RUN and all(0 < len(l) < SHORT_LINE for l in nxt)
+                  and not nxt[0].endswith((".", "!", "?")))
+        if _ABSTRACT_STOP.match(line) or figure:
+            return offsets[i]
+    return end
 
 
 def est_tokens(text: str) -> int:
@@ -111,8 +137,11 @@ def make_units(outline: Outline, full: str, split_tokens: int = SPLIT_TOKENS) ->
     first = headings[0].char_start if headings else n
     m = _ABSTRACT.search(full, 0, first)
     if m:
+        stop = abstract_end(full, m.start(), first)
         add(0, m.start(), ["Front matter"], 0, None, "front_matter")
-        add(m.start(), first, ["Abstract"], 0, "abstract", "verbatim")
+        add(m.start(), stop, ["Abstract"], 0, "abstract", "verbatim")
+        # page-1 figure, caption or table of contents: kept in the text, never summarized
+        add(stop, first, ["Front matter (after abstract)"], 0, None, "front_matter")
     else:
         add(0, first, ["Front matter"], 0, None, "front_matter")
 

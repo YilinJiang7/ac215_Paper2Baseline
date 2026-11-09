@@ -5,8 +5,8 @@
 
 Writes, per paper (paper_id = arXiv id without version):
     <out>/text/<paper_id>.jsonl
-    <out>/outlines/outline_v1/<paper_id>.json
-    <out>/units/outline_v1/<paper_id>.jsonl
+    <out>/outlines/<OUTLINE_VERSION>/<paper_id>.json
+    <out>/units/<OUTLINE_VERSION>/<paper_id>.jsonl
 
 Only papers with an embedded PDF outline are handled for now.
 """

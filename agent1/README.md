@@ -45,6 +45,8 @@ Results on the 30 dataset papers:
 
 Model output can vary slightly between runs, so unit counts may differ by a few.
 
+The code is now at `outline_v2`, which ends the abstract before page-1 figures, captions or a printed table of contents (this fixed 2 of the 30 papers). New runs write to `outline_v2/` folders; the training data in the bucket stays `outline_v1`.
+
 ## Development note
 
 On a Mac with iCloud Desktop sync, macOS marks files inside `.venv` as hidden, and Python then skips the package's install file (`No module named 'agent1'`). Keep the virtual environment outside the synced folder and link it:

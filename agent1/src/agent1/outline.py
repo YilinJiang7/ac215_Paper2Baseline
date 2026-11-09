@@ -19,7 +19,7 @@ from . import llm
 from .normalize import match_key, normalize
 from .text import PaperText
 
-OUTLINE_VERSION = "outline_v1"
+OUTLINE_VERSION = "outline_v2"  # v2: abstract stops at page-1 figures, captions and contents
 TAG_MODEL = "gemini-3.5-flash-lite"
 
 FIELDS = (
