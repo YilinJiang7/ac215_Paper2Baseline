@@ -1,11 +1,19 @@
 services:
   paper-processor:
     build:
-      context: ./paper_processor
+      context: .  # repo root: the image also needs agent1/
+      dockerfile: paper_processor/Dockerfile
     env_file:
       - .env
+    environment:
+      # Agent 1 calls Gemini on Vertex AI (including the tuned endpoint).
+      # Locally it uses your Application Default Credentials, mounted read-only;
+      # on Cloud Run it uses the attached service account instead.
+      GOOGLE_CLOUD_PROJECT: paper2baseline
+      GOOGLE_APPLICATION_CREDENTIALS: /secrets/adc.json
     volumes:
       - shared-data:/data
+      - ${HOME}/.config/gcloud/application_default_credentials.json:/secrets/adc.json:ro
     ports:
       - "8001:8001"
 

@@ -1,0 +1,8 @@
+# Build context is the repository root; send only what the image needs.
+*
+!agent1/
+!paper_processor/
+agent1/.venv
+paper_processor/.venv
+**/__pycache__/
+**/.pytest_cache/
