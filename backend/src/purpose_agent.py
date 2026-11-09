@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 # Editing a prompt means adding a new version, so runs stay comparable.
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 SELECT_PROMPT = os.getenv("AGENT2_SELECT_PROMPT", "purpose_select_v1")
-JUDGE_PROMPT = os.getenv("AGENT2_JUDGE_PROMPT", "purpose_judge_v1")
+JUDGE_PROMPT = os.getenv("AGENT2_JUDGE_PROMPT", "purpose_judge_v2")
 # How many resources the selection prompt asks for (MS2 value: 2-4).
 MIN_RESOURCES = int(os.getenv("AGENT2_MIN_RESOURCES", "2"))
 MAX_RESOURCES = int(os.getenv("AGENT2_MAX_RESOURCES", "4"))

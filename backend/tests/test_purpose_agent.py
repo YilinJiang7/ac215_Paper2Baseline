@@ -52,9 +52,20 @@ def test_select_prompt_uses_configured_resource_range(data_root, monkeypatch):
     assert "{" + "max_resources}" not in system_prompt
 
 
+def test_default_judge_prompt_defines_the_three_labels(data_root):
+    from src import purpose_agent
+
+    write_skill(data_root, "p1", {"method": "m"})
+    llm = FakeLLM([{"selected_resources": ["method"]}, {"decision": "relevant"}])
+    purpose_agent.PurposeMatchingAgent(llm).judge_one("x", "p1")
+    judge_prompt = llm.calls[1][0]
+    for label in ("- relevant:", "- partially_relevant:", "- not_relevant:"):
+        assert label in judge_prompt
+
+
 def test_every_prompt_version_file_loads():
     from src.purpose_agent import PROMPTS_DIR, load_prompt
 
     names = sorted(p.stem for p in PROMPTS_DIR.glob("*.txt"))
-    assert {"purpose_judge_v1", "purpose_select_v1"} <= set(names)
+    assert names == ["purpose_judge_v1", "purpose_judge_v2", "purpose_select_v1"]
     assert all(load_prompt(n).strip() for n in names)
