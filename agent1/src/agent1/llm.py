@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 from typing import TypeVar
 
@@ -17,23 +18,30 @@ LOCATION = os.getenv("AGENT1_LOCATION", "global")
 T = TypeVar("T", bound=BaseModel)
 
 
-_client: genai.Client | None = None
+_clients: dict[str, genai.Client] = {}
 _lock = threading.Lock()
+_ENDPOINT_LOCATION = re.compile(r"^projects/[^/]+/locations/([^/]+)/endpoints/")
 
 
-def client() -> genai.Client:
-    """One shared client. Created under a lock: if parallel threads each built their
-    own, the extras would be garbage-collected and closed while still in use."""
-    global _client
+def location_for(model: str) -> str:
+    """A tuned endpoint must be called in its own region (`locations/us/...`);
+    base models use AGENT1_LOCATION (default global)."""
+    m = _ENDPOINT_LOCATION.match(model)
+    return m.group(1) if m else LOCATION
+
+
+def client(location: str = LOCATION) -> genai.Client:
+    """One shared client per location. Created under a lock: if parallel threads each
+    built their own, the extras would be garbage-collected and closed while still in use."""
     with _lock:
-        if _client is None:
-            _client = genai.Client(vertexai=True, project=PROJECT, location=LOCATION)
-        return _client
+        if location not in _clients:
+            _clients[location] = genai.Client(vertexai=True, project=PROJECT, location=location)
+        return _clients[location]
 
 
 def structured(model: str, system: str, user: str, schema: type[T],
                thinking: types.ThinkingLevel = types.ThinkingLevel.MINIMAL) -> T:
-    resp = client().models.generate_content(
+    resp = client(location_for(model)).models.generate_content(
         model=model,
         contents=user,
         config=types.GenerateContentConfig(
