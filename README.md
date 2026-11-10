@@ -83,7 +83,7 @@ Repository layout, mapped to the roles in the course [project-setup template](ht
 | `ml-workflow` | [pipeline/](pipeline/) |
 | `model-deploy` / `deployment` | Cloud Run configuration (section 7) |
 
-Each component has its own `Dockerfile` and `pyproject.toml`; Python dependencies are pinned with a committed `uv.lock` and installed with `uv sync --frozen` in the images (frontend: pending). Tests live in each component's `tests/`.
+Each component has its own `Dockerfile` and `pyproject.toml`; Python dependencies are pinned with a committed `uv.lock` and installed with `uv sync --frozen` in the images, so every build installs the same versions. Tests live in each component's `tests/`.
 
 GCP resources (project `paper2baseline`):
 
