@@ -42,7 +42,9 @@ Milestone 3 moves the whole system onto Google Cloud: a fine-tuned Gemini model 
 | Paper Skill cache | Keyed by PDF hash only | Keyed by PDF hash **and** `pipeline_version` (hash of prompts, schema and models), so a changed prompt or model reprocesses the paper |
 | API | Undocumented, untested | Documented below; 28 backend tests; path-safe download endpoint; processor timeout configurable |
 | Monitoring | Basic request logs | Structured `llm_call` lines with model, latency and token counts; retrieval and decision traces with prompt versions; Cloud Logging on Cloud Run |
-| Deployment | Local Docker Compose only | Cloud Run (section 7) |
+| Deployment | Local Docker Compose only | Three Cloud Run services, images in Artifact Registry, run as a dedicated service account (section 7) |
+| Shared storage | Docker volume shared by the containers | Cloud Storage bucket `paper2baseline-data-2026` mounted at `/data` in the processor and backend (section 7) |
+| Secrets | API keys in a local `.env` file | `GITHUB_TOKEN` in Secret Manager; Vertex AI is called as the service account, so no model API key (section 7) |
 | `/data` paths | Hard-coded | `DATA_ROOT` environment variable (tests, Cloud Run) |
 
 ## 2. System overview
@@ -202,22 +204,135 @@ Details, image build and options: [pipeline/README.md](pipeline/README.md).
 
 ## 7. Deployment on Cloud Run
 
-<!-- Owner: Mingjiao. Please fill in once deployed. -->
+The system runs as three Cloud Run services in `us-central1`, one per Dockerfile, with images in Artifact Registry at `us-central1-docker.pkg.dev/paper2baseline/paper2baseline/`.
 
-_To be completed._ Planned configuration:
+| Service | URL | Calls |
+|---|---|---|
+| `frontend` (Streamlit) | https://frontend-62fjn5gcrq-uc.a.run.app | `backend` |
+| `backend` (FastAPI) | https://backend-62fjn5gcrq-uc.a.run.app | `paper-processor`, Vertex AI |
+| `paper-processor` (FastAPI) | https://paper-processor-62fjn5gcrq-uc.a.run.app | Vertex AI (tuned Agent 1 endpoint) |
 
-- Three Cloud Run services built from the Dockerfiles in this repo and pushed to `us-central1-docker.pkg.dev/paper2baseline/paper2baseline/`.
-- Services run as `paper2baseline-runtime`, which has Vertex AI User and bucket access, so no credentials file is needed; set `GOOGLE_CLOUD_PROJECT=paper2baseline`.
-- `--timeout=900` for the processor and backend: one end-to-end request took 5 min 27 s locally (section 8), above Cloud Run's 300 s default.
-- `PAPER_PROCESSOR_URL` and `BACKEND_URL` point to the deployed service URLs instead of Compose service names.
-- Paper Skills and generated code: <!-- TODO: bucket mount at /data or GCS client -->.
-- `GITHUB_TOKEN` via Secret Manager.
+### Configuration
 
-Redeploy commands: _to be added_.
+| Setting | `paper-processor` | `backend` | `frontend` |
+|---|---|---|---|
+| Port | 8001 | 8000 | 8501 |
+| Memory / CPU | 2 GiB / 1 | 1 GiB / 1 | 512 MiB / 1 |
+| Request timeout | 900 s | 900 s | 900 s |
+| Concurrency | 1 | 1 | default (80) |
+| Instances | 0–2 | 0–2 | 0–2 |
+| Storage | bucket mounted at `/data` | bucket mounted at `/data` | none |
+| Environment | `GOOGLE_CLOUD_PROJECT`, `DATA_ROOT=/data/runtime`, `AGENT1_UNIT_MODEL` (tuned endpoint from section 4) | `GOOGLE_CLOUD_PROJECT`, `DATA_ROOT=/data/runtime`, `PAPER_PROCESSOR_URL`, `GITHUB_TOKEN` (from Secret Manager) | `BACKEND_URL` |
+
+Why these settings:
+
+- **Service account.** All three run as `paper2baseline-runtime@paper2baseline.iam.gserviceaccount.com`, which has Vertex AI User and object access on the data bucket, so no credentials file is baked into an image.
+- **Timeout 900 s.** One end-to-end request took 5 min 27 s locally (section 8), above Cloud Run's 300 s default. The frontend waits up to 600 s for the backend.
+- **Concurrency 1** for the processor and backend: each pipeline request is long and memory-heavy, so an instance handles one at a time and Cloud Run adds instances (up to 2) instead.
+- **Shared storage.** Paper Skills, uploaded PDFs and generated code live in the Cloud Storage bucket `paper2baseline-data-2026`, mounted at `/data` in both the processor and the backend (Cloud Storage FUSE volume, second-generation execution environment). With `DATA_ROOT=/data/runtime`, files written by the processor are visible to the backend, and generated code can still be downloaded after an instance shuts down.
+- **Service URLs.** `PAPER_PROCESSOR_URL` and `BACKEND_URL` point to the deployed services instead of the Docker Compose service names.
+- **Access.** The services are deployed with `--no-allow-unauthenticated` and then opened with an `allUsers` invoker binding, because the frontend calls the backend without an identity token. Anyone with the URL can therefore run the pipeline, which spends the project's Vertex AI quota.
+- **Secrets.** The only secret is `GITHUB_TOKEN`, which Agent 3 sends with its GitHub repository search to get the authenticated rate limit (30 instead of 10 searches per minute). It is a fine-grained token with read-only access to public repositories, stored in **Secret Manager** as `github-token`; the runtime service account has `roles/secretmanager.secretAccessor` on it, and the backend reads it with `--set-secrets=GITHUB_TOKEN=github-token:latest`. No secret is stored in the repository or in an image. Gemini needs no key, because Vertex AI is called as the service account.
+
+### First deployment
+
+Build the three images first (commands under *Redeploy* below). Store the GitHub token once: in the console, Secret Manager → create secret `github-token` → paste the token as the secret value. Then grant access and deploy in dependency order, from Cloud Shell:
+
+```bash
+gcloud secrets add-iam-policy-binding github-token --project=paper2baseline \
+  --member=serviceAccount:paper2baseline-runtime@paper2baseline.iam.gserviceaccount.com \
+  --role=roles/secretmanager.secretAccessor
+
+REPO=us-central1-docker.pkg.dev/paper2baseline/paper2baseline
+SA=paper2baseline-runtime@paper2baseline.iam.gserviceaccount.com
+R="--project=paper2baseline --region=us-central1"
+VOL="--execution-environment=gen2 --add-volume=name=shared-data,type=cloud-storage,bucket=paper2baseline-data-2026 --add-volume-mount=volume=shared-data,mount-path=/data"
+
+gcloud run deploy paper-processor $R --image=$REPO/paper-processor:milestone3 --port=8001 \
+  --service-account=$SA --memory=2Gi --cpu=1 --timeout=900 --concurrency=1 \
+  --min-instances=0 --max-instances=2 --no-allow-unauthenticated $VOL \
+  --set-env-vars=GOOGLE_CLOUD_PROJECT=paper2baseline,DATA_ROOT=/data/runtime,AGENT1_UNIT_MODEL=projects/959795059814/locations/us/endpoints/9195822673509220352
+
+gcloud run deploy backend $R --image=$REPO/backend:milestone3 --port=8000 \
+  --service-account=$SA --memory=1Gi --timeout=900 --concurrency=1 \
+  --min-instances=0 --max-instances=2 --no-allow-unauthenticated $VOL \
+  --set-secrets=GITHUB_TOKEN=github-token:latest \
+  --set-env-vars=GOOGLE_CLOUD_PROJECT=paper2baseline,DATA_ROOT=/data/runtime,PAPER_PROCESSOR_URL=$(gcloud run services describe paper-processor $R --format='value(status.url)')
+
+gcloud run deploy frontend $R --image=$REPO/frontend:milestone3 --port=8501 \
+  --service-account=$SA --memory=512Mi --timeout=900 \
+  --min-instances=0 --max-instances=2 --no-allow-unauthenticated \
+  --set-env-vars=BACKEND_URL=$(gcloud run services describe backend $R --format='value(status.url)')
+
+for s in paper-processor backend frontend; do
+  gcloud run services add-iam-policy-binding $s $R --member=allUsers --role=roles/run.invoker
+done
+```
+
+### Redeploy
+
+Run these in Cloud Shell (project `paper2baseline`). Images are built by Cloud Build, so no local Docker or gcloud install is needed.
+
+One-time setup, so Cloud Shell can clone this private repository:
+
+```bash
+gh auth login --hostname github.com --git-protocol https --web
+git clone -b milestone3 https://github.com/YilinJiang7/ac215_Paper2Baseline.git ~/ac215_Paper2Baseline
+```
+
+`gh` prints a one-time code; enter it at https://github.com/login/device. If the prompt hangs after "Press Enter to open github.com/login/device", rerun with `GH_BROWSER=echo` in front.
+
+Get the latest code and set shared variables:
+
+```bash
+cd ~/ac215_Paper2Baseline && git pull
+REPO=us-central1-docker.pkg.dev/paper2baseline/paper2baseline
+R="--project=paper2baseline --region=us-central1"
+```
+
+**Frontend** (build context `frontend/`):
+
+```bash
+gcloud builds submit frontend --project=paper2baseline --tag=$REPO/frontend:milestone3
+gcloud run services update frontend $R --image=$REPO/frontend:milestone3
+```
+
+**Backend** (build context `backend/`):
+
+```bash
+gcloud builds submit backend --project=paper2baseline --tag=$REPO/backend:milestone3
+gcloud run services update backend $R --image=$REPO/backend:milestone3
+```
+
+**Paper processor** (build context is the repo root, because the image also copies `agent1/`, so it needs a build config instead of `--tag`):
+
+```bash
+cat > /tmp/paper-processor-build.yaml <<EOF
+steps:
+- name: gcr.io/cloud-builders/docker
+  args: [build, -f, paper_processor/Dockerfile, -t, $REPO/paper-processor:milestone3, .]
+images: [$REPO/paper-processor:milestone3]
+EOF
+gcloud builds submit . --project=paper2baseline --config=/tmp/paper-processor-build.yaml
+gcloud run services update paper-processor $R --image=$REPO/paper-processor:milestone3
+```
+
+`gcloud run services update` only swaps the image and keeps the service's existing port, service account, environment variables, memory and timeout. Re-running it with the same `:milestone3` tag still picks up the new build, because Cloud Run pins the image digest at deploy time. Check which build a service is running with:
+
+```bash
+gcloud run services describe frontend $R --format='value(status.latestReadyRevisionName)'
+```
 
 **Evidence — deployed service answering a request:**
 
-<!-- TODO(Mingjiao): curl against the Cloud Run URL + response, e.g. docs/images/cloud-run-curl.png -->
+```bash
+curl https://backend-62fjn5gcrq-uc.a.run.app/health
+curl https://paper-processor-62fjn5gcrq-uc.a.run.app/health
+```
+
+The screenshot was taken with an identity token in the request; the services currently also accept requests without one.
+
+![Cloud Run backend and paper processor answering /health](docs/images/cloud-run-curl.png)
 
 ## 8. API
 
@@ -246,7 +361,16 @@ curl -sS -X POST http://localhost:8000/pipeline \
   -F "files=@paper.pdf;type=application/pdf"
 ```
 
-<!-- TODO(Mingjiao): replace localhost with the Cloud Run URL once deployed -->
+The examples use the local Compose stack. Against the Cloud Run deployment, use the backend URL instead (no token needed):
+
+```bash
+BACKEND=https://backend-62fjn5gcrq-uc.a.run.app
+curl -sS --max-time 900 -X POST $BACKEND/pipeline \
+  -F "purpose=..." \
+  -F "files=@paper.pdf;type=application/pdf"
+```
+
+The same pipeline can be run from the deployed web UI at https://frontend-62fjn5gcrq-uc.a.run.app, which calls this backend; a run there on 2026-11-10 (run ID `722925327a44`) returned a generated, reviewed codebase that downloaded as a ZIP.
 
 Response (`200`), abridged from [docs/sample_pipeline_response.json](docs/sample_pipeline_response.json), a real run on [arXiv:2601.22211](https://arxiv.org/abs/2601.22211):
 
@@ -290,6 +414,7 @@ Download the generated code:
 
 ```bash
 curl -sS --fail http://localhost:8000/generated/2aa20574c5b8/download -o generated.zip
+# on Cloud Run: curl -sS --fail $BACKEND/generated/<run_id>/download -o generated.zip
 ```
 
 The ZIP holds the final files plus `_writer_draft.json`, `_review.json` and `_generation_metadata.json`.
@@ -323,12 +448,14 @@ Both services log to stdout in one format, `%(asctime)s %(levelname)s [service] 
 Locally: `docker compose logs -f agent-backend paper-processor`. On Cloud Run, in Logs Explorer:
 
 ```text
-resource.type="cloud_run_revision" resource.labels.service_name="agent-backend" textPayload:"llm_call"
+resource.type="cloud_run_revision" resource.labels.service_name="backend" textPayload:"llm_call"
 ```
 
 shows one line per model call; `severity>=ERROR` shows failures. Token counts per call make the cost of a request visible: the sample run used about 40k input and 32k output tokens across seven backend calls.
 
-<!-- TODO(Yilin, after deployment): Cloud Logging screenshot, e.g. docs/images/cloud-logging.png -->
+**Evidence — Cloud Logging:** the query above in Logs Explorer on the deployed backend, last 24 hours: 21 `llm_call` lines, one per model call. The expanded line is from the 2026-11-10 run through the deployed frontend (run ID `722925327a44`, section 8): Gemini 3.8 Flash on Vertex AI, 5.3 s, 611 input and 68 output tokens. The `[agent-backend]` tag is the logger name, which is the same locally and on Cloud Run.
+
+![Cloud Logging: llm_call lines from the deployed backend](docs/images/cloud-logging.png)
 
 Training and evaluation runs are tracked separately in W&B (sections 4 and 5).
 
