@@ -1,275 +1,348 @@
-# Paper2Baseline — Milestone 2
+# Paper2Baseline — Milestone 3
 
-Paper2Baseline accepts research PDFs and an experiment purpose, creates structured Paper Skills, assesses paper relevance, and generates an initial codebase.
+Paper2Baseline turns research PDFs plus an experiment purpose into a reviewed baseline codebase. Agent 1 converts each paper into a structured **Paper Skill**, Agent 2 judges which papers fit the purpose, and Agent 3 searches GitHub and, when nothing suitable exists, writes and reviews a codebase.
 
-## 1. Environment setup
+Milestone 3 moves the whole system onto Google Cloud: a fine-tuned Gemini model on Vertex AI, a Vertex AI pipeline for the training data, Gemini for every agent, a tested and documented API, structured logging, and a Cloud Run deployment.
 
-Install Git and Docker with Docker Compose v2. On macOS or Windows, start Docker Desktop before running the project. Python and uv are installed inside the containers; no host Python environment is required.
+- [1. What changed since Milestone 2](#1-what-changed-since-milestone-2)
+- [2. System overview](#2-system-overview)
+- [3. Setup and local run](#3-setup-and-local-run)
+- [4. Training: fine-tuning the Agent 1 summarizer](#4-training-fine-tuning-the-agent-1-summarizer)
+- [5. Evaluation: base vs tuned](#5-evaluation-base-vs-tuned)
+- [6. ML pipeline on Vertex AI](#6-ml-pipeline-on-vertex-ai)
+- [7. Deployment on Cloud Run](#7-deployment-on-cloud-run)
+- [8. API](#8-api)
+- [9. Monitoring](#9-monitoring)
+- [10. Tests](#10-tests)
+- [11. Data and prompt versioning](#11-data-and-prompt-versioning)
+- [12. Limitations and next steps](#12-limitations-and-next-steps)
 
-Internet access and an OpenAI API key with available API quota are required. A GitHub token is optional for repository search.
+## 1. What changed since Milestone 2
 
-Clone the Milestone 2 branch:
+| Area | Milestone 2 | Milestone 3 |
+|---|---|---|
+| Agent 1 (paper → Paper Skill) | One OpenAI call summarizing the first 120k characters into 11 fixed sections | New `agent1/` package in three steps: outline the paper into units, summarize each unit with a **fine-tuned Gemini 3.5 Flash-Lite** endpoint, then merge and describe the paper with Gemini 3.8 Flash. 13 section tags plus `other-*`, with secondary tags and fact quotes checked against the source text. See [docs/agent1_ms3_design.md](docs/agent1_ms3_design.md). |
+| Training | None | Supervised LoRA fine-tuning on Vertex AI, teacher-labelled data, W&B tracking ([finetune/](finetune/)) |
+| Training data | None | 30 verified papers with an official repo, split by paper, tracked with DVC ([finetune_data/](finetune_data/), [dvc.yaml](dvc.yaml)) |
+| Evaluation | Manual check on group members' papers | Base vs tuned harness with quote checks, tag F1 and an LLM judge on a 12-unit gold set and a 61-unit test set, logged to W&B ([docs/hezi_evaluation.md](docs/hezi_evaluation.md)) |
+| ML workflow | None | Vertex AI Pipeline: data steps → tuning job ([pipeline/](pipeline/)) |
+| LLM provider (Agents 2, 3) | OpenAI `gpt-4.1-mini` with an API key | **Gemini 3.8 Flash on Vertex AI** with Application Default Credentials; `LLM_PROVIDER=openai` keeps the old path ([backend/src/llm.py](backend/src/llm.py)) |
+| Agent 2 prompts | Inline strings; "prefer 2–4 resources" hard-coded | Versioned prompt files ([backend/src/prompts/](backend/src/prompts/)); the resource range is configurable; `purpose_judge_v2` defines the three decision labels |
+| Agent 3 | Single generation call producing a skeleton | Writer → reviewer pass: the reviewer selects its own evidence, edits the whole codebase, and reports unresolved issues; Python files are syntax-checked ([docs/writer_reviewer.md](docs/writer_reviewer.md)) |
+| Paper Skill cache | Keyed by PDF hash only | Keyed by PDF hash **and** `pipeline_version` (hash of prompts, schema and models), so a changed prompt or model reprocesses the paper |
+| API | Undocumented, untested | Documented below; 28 backend tests; path-safe download endpoint; processor timeout configurable |
+| Monitoring | Basic request logs | Structured `llm_call` lines with model, latency and token counts; retrieval and decision traces with prompt versions; Cloud Logging on Cloud Run |
+| Deployment | Local Docker Compose only | Cloud Run (section 7) |
+| `/data` paths | Hard-coded | `DATA_ROOT` environment variable (tests, Cloud Run) |
 
-```bash
-git clone --branch milestone2 --single-branch https://github.com/YilinJiang7/ac215_Paper2Baseline.git ac215-milestone2
-cd ac215-milestone2
+## 2. System overview
+
+```text
+Streamlit frontend (:8501)
+    │  purpose + PDFs
+    ▼
+agent-backend (FastAPI, :8000)
+    │  POST /process per PDF                 ┌──────────────────────────────┐
+    ├──────────────────────────────────────▶ │ paper-processor (FastAPI, :8001)
+    │                                        │   agent1: outline → tuned summarizer → merge/metadata
+    │  Paper Skills via shared /data         └──────────────────────────────┘
+    ├── Agent 2  purpose matching  (Gemini 3.8 Flash)
+    ├── Agent 3  GitHub search → writer → reviewer  (Gemini 3.8 Flash)
+    ▼
+JSON result + downloadable ZIP of the generated codebase
 ```
 
-Create the configuration file on first setup:
+Three containers, defined in [docker-compose.yml](docker-compose.yml):
+
+| Service | Code | Role |
+|---|---|---|
+| `paper-processor` | [paper_processor/](paper_processor/) + [agent1/](agent1/) | Runs Agent 1 and writes Paper Skills to `/data/skills/<paper_id>/` |
+| `agent-backend` | [backend/](backend/) | Agents 2 and 3, GitHub tool, LLM client, API |
+| `frontend` | [frontend/](frontend/) | Streamlit UI |
+
+Offline components: [finetune_data/](finetune_data/) (dataset), [finetune/](finetune/) (labelling, tuning, evaluation), [pipeline/](pipeline/) (Vertex AI Pipeline).
+
+GCP resources (project `paper2baseline`):
+
+| Resource | Value |
+|---|---|
+| Bucket | `gs://paper2baseline-data-2026` (datasets, DVC remote, pipeline root) |
+| Tuned endpoint | `projects/959795059814/locations/us/endpoints/9195822673509220352` (Gemini 3.5 Flash-Lite + LoRA, `unit_v1`) |
+| Runtime service account | `paper2baseline-runtime@paper2baseline.iam.gserviceaccount.com` (pipeline steps and Cloud Run) |
+| Artifact Registry | `us-central1-docker.pkg.dev/paper2baseline/paper2baseline/` |
+| W&B project | `ylesia2002-harvard-university/paper2baseline` |
+
+## 3. Setup and local run
+
+Requirements: Docker Desktop (Compose v2) and the [gcloud CLI](https://cloud.google.com/sdk/docs/install). No API keys: every model call goes to Vertex AI with your Google credentials.
 
 ```bash
-cp .env.example .env
-```
+git clone --branch milestone3 https://github.com/YilinJiang7/ac215_Paper2Baseline.git
+cd ac215_Paper2Baseline
 
-If `.env` already exists, edit it without copying over it. Set these values:
+gcloud auth login
+gcloud auth application-default login        # tick every permission box in the browser
+gcloud config set project paper2baseline
 
-```dotenv
-OPENAI_API_KEY=your_actual_api_key
-OPENAI_MODEL=gpt-4.1-mini
-GITHUB_TOKEN=
-PAPER_PROCESSOR_URL=http://paper-processor:8001
-BACKEND_URL=http://agent-backend:8000
-```
-
-Keep the service URLs as shown for Docker Compose. Leave `GITHUB_TOKEN` empty if not using a token. `.env` is ignored by Git; do not commit credentials.
-
-## 2. Container build and startup
-
-Each component has a Dockerfile and a `pyproject.toml`. Docker builds a Python 3.11 environment and uses uv to install dependencies.
-
-| Component | Dockerfile | Role |
-| --- | --- | --- |
-| Paper processor | `paper_processor/Dockerfile` | Extract PDF text and create Paper Skills |
-| Agent backend | `backend/Dockerfile` | Match purposes, load context, search repositories, generate code |
-| Frontend | `frontend/Dockerfile` | Provide the Streamlit interface |
-
-From the repository root, build and start the complete application with one command:
-
-```bash
-docker compose up --build
-```
-
-Alternatively, with Make installed:
-
-```bash
-make run
-```
-
-Wait for all three services to start, then open **http://localhost:8501**.
-
-To build images only:
-
-```bash
-docker compose build
-```
-
-To build and run in the background:
-
-```bash
+cp .env.example .env                          # defaults are fine; GITHUB_TOKEN is optional
 docker compose up --build -d
 ```
 
-## 3. Pipeline
-
-```text
-PDFs + experiment purpose (Streamlit, port 8501)
-  -> PDF extraction and Paper Skill creation (processor, port 8001)
-  -> resource selection and relevance assessment (backend, port 8000)
-  -> GitHub repository search and ranking
-  -> initial codebase generation for relevant papers
-  -> results and downloadable ZIP in Streamlit
-```
-
-The processor and backend share a Docker volume mounted at `/data`, which stores PDFs, Paper Skills, and generated files. Retrieval currently loads LLM-selected section summary files; it does not use a vector database. The repository reuse branch is currently disabled for testing, so relevant papers proceed to code generation after repository ranking. Generated code is not automatically executed.
-
-## 4. Data versioning
-
-- Paper ID is the first 12 hexadecimal characters of the PDF's SHA-256 hash. Identical PDF content produces the same ID.
-- Each Paper Skill's `manifest.json` records `source_sha256`, `schema_version` (`paper-skill-v1`), `parser` (`PyMuPDF`), `openai_model`, and `created_at`.
-- `paper-processor` receives uploaded PDFs, saves them to `/data/uploads/<paper_id>.pdf`, and writes Paper Skills to `/data/skills/<paper_id>/`.
-- `agent-backend` reads the shared `paper-skill-v1` artifacts and writes generated code to `/data/generated/<run_id>/`. Its `_generation_metadata.json` records input paper IDs, selected resources, and the model.
-- `frontend` keeps results in session memory and does not persist dataset files.
-- Existing Paper Skills are reused for identical PDFs. Changes to the model or prompts do not automatically invalidate this cache.
-
-## 5. Retrieval design
-
-Each paper becomes a **Paper Skill**, a self-describing package written by the processor to `/data/skills/<paper_id>/`:
-
-```text
-/data/skills/88ea9452a3e0/
-├── SKILL.md          discovery card: description, summary, tags, resource list
-├── manifest.json     structured metadata (see section 4)
-└── references/       section summaries available for selective loading
-    ├── abstract.md
-    ├── method.md
-    ├── experiments.md
-    └── ...
-```
-
-A committed example is available in [skills/88ea9452a3e0/](skills/88ea9452a3e0/), including its [SKILL.md](skills/88ea9452a3e0/SKILL.md), [manifest](skills/88ea9452a3e0/manifest.json), and [reference files](skills/88ea9452a3e0/references/). This directory is an exported sample; the running services read `/data/skills/` in the shared Docker volume.
-
-### Fixed semantic schema
-
-`paper_processor/src/main.py` defines eleven sections:
-
-```text
-abstract, introduction, problem, method, architecture, data,
-training, experiments, results, implementation, limitations
-```
-
-The model is instructed to map content by meaning rather than heading text, and to return an empty string for unsupported sections. Empty sections are omitted from `available_resources`. These instructions aim to avoid invented details, but the generated summaries still require review.
-
-### Progressive resource loading
-
-```text
-Discover   inspect manifest-derived descriptions, summaries, capability tags,
-           and available resource names
-    ↓
-Select     choose named resources needed for the current purpose
-    ↓
-Use        read only the selected reference files and judge relevance
-           or generate code
-```
-
-`backend/src/skills.py` provides `discovery_view()` and `load_resources()`. The runtime discovery view is constructed from `manifest.json`; agents do not parse `SKILL.md`. Resource loading is restricted to names listed in the manifest:
-
-```python
-allowed = set(manifest.get("available_resources", []))
-for name in names:
-    if name not in allowed:
-        continue
-```
-
-`PurposeMatchingAgent.select_resources()` selects context before judging relevance. Papers judged relevant or partially relevant proceed to the code stage, where `CodeAgent.select_generation_resources()` selects generation context. Each selector provides a deterministic fallback when its filtered selection is empty; this does not recover from API errors or all malformed responses.
-
-### Why there is no vector database
-
-For this milestone, each paper has at most eleven named summary resources. We chose explicit resource selection to make context use inspectable without adding an embedding index. This is a design rationale, not a measured accuracy advantage over vector retrieval.
-
-### Auditability
-
-The matching response and generation metadata record `selected_resources`, and each selector logs its chosen resource names. For example:
-
-```text
-Retrieval trace paper=88ea9452a3e0 selected_resources=['method', 'experiments', 'problem']
-```
-
-The [saved generation metadata](sample_result/_generation_metadata.json) records `method` and `training` for code generation. The committed reference files let reviewers inspect the selected content.
-
-### Limitations
-
-Selection is not re-planned if later reasoning finds context insufficient. The processor summarizes only the first 120,000 characters of extracted PDF text, so downstream context is limited by truncation and summary quality rather than direct access to the complete original paper. No quantitative retrieval-quality or token-savings evaluation is included in this milestone.
-
-## 6. Run the application
-
-1. Open http://localhost:8501.
-2. Enter the experiment purpose.
-3. Upload one or more research PDFs containing selectable text.
-4. Click **Run pipeline**.
-5. Review the Paper Skills, relevance decisions, selected resources, and generated output.
-6. Click **Download generated codebase** when generation completes. If no paper is relevant, the code stage is skipped.
-
-Check service readiness:
+Compose mounts `~/.config/gcloud/application_default_credentials.json` read-only into the processor and backend containers. Check that the services are up:
 
 ```bash
-docker compose ps
-curl --fail http://localhost:8001/health
-curl --fail http://localhost:8000/health
-curl --fail http://localhost:8501/_stcore/health
+curl --fail http://localhost:8001/health; echo    # {"status":"ok","pipeline_version":"ab12d6d79303"}
+curl --fail http://localhost:8000/health; echo    # {"status":"ok"}
+curl --fail http://localhost:8501/_stcore/health  # ok
 ```
 
-The APIs return `{"status":"ok"}` and Streamlit returns `ok`. If a service is still starting, wait and retry. These checks confirm service availability, not a successful pipeline run.
+Then open http://localhost:8501, enter an experiment purpose, upload PDFs and click **Run pipeline**. `docker compose logs -f` follows the logs; `docker compose down` stops the stack and `docker compose down -v` also deletes the Paper Skills and generated code.
 
-View logs:
+Settings in `.env` (see [.env.example](.env.example)):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LLM_PROVIDER` | `vertex` | `vertex` or `openai` (Agents 2 and 3) |
+| `GEMINI_MODEL` | `gemini-3.8-flash` | Model for Agents 2 and 3 |
+| `GOOGLE_CLOUD_LOCATION` | `global` | Vertex AI location for that model |
+| `AGENT1_UNIT_MODEL` | tuned endpoint | Summarizer used by Agent 1 step 2 (set to `gemini-3.5-flash-lite` for the base model) |
+| `AGENT2_JUDGE_PROMPT` / `AGENT2_SELECT_PROMPT` | `purpose_judge_v2` / `purpose_select_v1` | Agent 2 prompt versions |
+| `AGENT2_MIN_RESOURCES` / `AGENT2_MAX_RESOURCES` | `2` / `4` | How many resources Agent 2 is asked to load |
+| `PAPER_PROCESSOR_TIMEOUT` | `600` | Seconds the backend waits for one paper |
+| `GITHUB_TOKEN` | empty | Raises the GitHub search rate limit |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | — | Only when `LLM_PROVIDER=openai` |
+
+## 4. Training: fine-tuning the Agent 1 summarizer
+
+<!-- Owner: Ylesia. Please check the summary and add the W&B screenshot. -->
+
+Agent 1 step 2 summarizes one paper unit (a section or subsection) into `summary`, `facts` with source quotes and `secondary_tags`. We fine-tune **Gemini 3.5 Flash-Lite** on Vertex AI (PEFT/LoRA, adapter size 4, 2 epochs, location `us`) to do this the way the teacher model, Gemini 3.8 Flash with thinking, does. Training examples are teacher labels in the `unit_v1` format: 212 train and 56 validation units from 24 papers; the 6 test papers never enter tuning.
+
+Full details, settings and rationale: [finetune/README.md](finetune/README.md). Reproduce a run from `finetune/`:
 
 ```bash
-docker compose logs -f
+gcloud auth application-default login && uv run wandb login
+uv run python src/build_jsonl.py --labels gs://paper2baseline-data-2026/datasets/finetune-v1/labels/unit_v1/ --upload
+uv run python src/tune.py submit            # writes runs/<display_name>.json with every setting
+uv run python src/tune.py wait <job_name>   # polls, then logs loss curves and token counts to W&B
 ```
 
-After changing `.env`, recreate containers to apply the configuration:
+Each submission is recorded in [finetune/runs/](finetune/runs/) (job name, data URIs, hyperparameters), so any run can be repeated. The logged run `summarizer-v1-20261109-0442` produced the tuned endpoint used by the processor.
+
+**Evidence — W&B training run** `summarizer-v1-20261109-0442` (tuning job `6959540267426775040`, W&B run `tune-6959540267426775040`): validation loss falls from 0.455 to 0.38 over the two epochs and next-token accuracy on the validation set rises from 0.892 to 0.898.
+
+![W&B training curves](docs/images/wandb-tuning-train.png)
+
+![W&B validation curves](docs/images/wandb-tuning-eval.png)
+
+![W&B run config](docs/images/wandb-tuning-config.png)
+
+## 5. Evaluation: base vs tuned
+
+<!-- Owner: Hezi. Please check the summary. -->
+
+[finetune/src/evaluate.py](finetune/src/evaluate.py) runs the base and the tuned summarizer on held-out units, checks every fact quote against the source text, computes tag F1, and asks a judge model (Gemini 3.8 Flash) to score faithfulness and detail coverage. Results are logged to W&B with the full inputs, raw responses and judge explanations. Method, metrics and caveats: [docs/hezi_evaluation.md](docs/hezi_evaluation.md).
+
+On the 12-unit human-checked gold set ([saved summary](docs/hezi_evaluation_results.json)):
+
+| Metric | Base | Tuned |
+|---|---:|---:|
+| Judge gold-fact coverage | 55.0% | 66.7% |
+| Judge key-detail coverage (1–5) | 3.83 | 4.00 |
+| Judge summary faithfulness (1–5) | 4.83 | 4.75 |
+| Raw fact quote validity | 94.7% | 86.2% |
+
+The tuned model covers more of the gold facts at slightly lower quote validity; the [61-unit test run](docs/hezi_test_evaluation_results.json) gives a similar picture (higher detail coverage and teacher agreement, lower precision of retained facts). These are trade-offs on a small sample, not a demonstrated general win.
+
+## 6. ML pipeline on Vertex AI
+
+<!-- Owner: Tong / Ylesia. Please check the summary. -->
+
+[pipeline/](pipeline/) defines a Vertex AI Pipeline (Kubeflow Pipelines v2) with the data steps and the tuning job:
+
+```text
+step 1 outline/units  →  teacher labels  →  build tuning JSONL  →  check files  →  tune (Vertex AI)
+```
+
+The data steps reuse existing outputs in `datasets/finetune-v1/` and never overwrite them; the tuning step is skipped when the tuning files are unchanged. Steps run as `paper2baseline-runtime` with root `gs://paper2baseline-data-2026/pipelines`. Run it from `pipeline/`:
 
 ```bash
-docker compose up -d --force-recreate
+uv sync
+uv run python run.py --compile-only    # writes summarizer_pipeline.yaml
+uv run python run.py                   # compile and submit; prints the Vertex console link
+uv run python run.py --skip-tuning     # data steps only
 ```
 
-Stop the application while preserving stored data:
+Details, image build and options: [pipeline/README.md](pipeline/README.md).
+
+<!-- TODO(Tong): optional screenshot of the pipeline graph, e.g. docs/images/vertex-pipeline.png -->
+
+## 7. Deployment on Cloud Run
+
+<!-- Owner: Mingjiao. Please fill in once deployed. -->
+
+_To be completed._ Planned configuration:
+
+- Three Cloud Run services built from the Dockerfiles in this repo and pushed to `us-central1-docker.pkg.dev/paper2baseline/paper2baseline/`.
+- Services run as `paper2baseline-runtime`, which has Vertex AI User and bucket access, so no credentials file is needed; set `GOOGLE_CLOUD_PROJECT=paper2baseline`.
+- `--timeout=900` for the processor and backend: one end-to-end request took 5 min 27 s locally (section 8), above Cloud Run's 300 s default.
+- `PAPER_PROCESSOR_URL` and `BACKEND_URL` point to the deployed service URLs instead of Compose service names.
+- Paper Skills and generated code: <!-- TODO: bucket mount at /data or GCS client -->.
+- `GITHUB_TOKEN` via Secret Manager.
+
+Redeploy commands: _to be added_.
+
+**Evidence — deployed service answering a request:**
+
+<!-- TODO(Mingjiao): curl against the Cloud Run URL + response, e.g. docs/images/cloud-run-curl.png -->
+
+## 8. API
+
+The backend is a FastAPI service. Interactive documentation is generated from the code at `/docs` (Swagger UI) and `/openapi.json`.
+
+![Swagger UI of the agent backend](docs/images/api-docs.png)
+
+### Endpoints
+
+| Method | Path | Service | Purpose |
+|---|---|---|---|
+| `GET` | `/health` | backend `:8000` | Liveness check → `{"status":"ok"}` |
+| `GET` | `/skills` | backend | Manifests of all Paper Skills on disk |
+| `POST` | `/pipeline` | backend | Run Agents 1 → 2 → 3 on uploaded PDFs |
+| `GET` | `/generated/{run_id}/download` | backend | ZIP of a generated codebase |
+| `GET` | `/health` | processor `:8001` | Liveness + current `pipeline_version` |
+| `POST` | `/process` | processor | Run Agent 1 on one PDF (called by the backend) |
+
+### `POST /pipeline`
+
+Request: `multipart/form-data` with `purpose` (text) and one or more `files` (PDF with selectable text).
 
 ```bash
-docker compose down
+curl -sS -X POST http://localhost:8000/pipeline \
+  -F "purpose=I want to develop a reinforcement learning method for sequential decision-making problems with combinatorial action spaces and hard feasibility constraints." \
+  -F "files=@paper.pdf;type=application/pdf"
 ```
 
-## 7. Running instances and example
+<!-- TODO(Mingjiao): replace localhost with the Cloud Run URL once deployed -->
 
-The application runs locally in three Docker containers. The screenshot below shows all three services with an `Up` status.
+Response (`200`), abridged from [docs/sample_pipeline_response.json](docs/sample_pipeline_response.json), a real run on [arXiv:2601.22211](https://arxiv.org/abs/2601.22211):
 
-![Running Docker containers](docs/images/running-containers.png)
+```json
+{
+  "experiment_purpose": "I want to develop a reinforcement learning method ...",
+  "papers": [{
+    "paper_id": "88ea9452a3e0",
+    "title": "Latent Spherical Flow Policy for Reinforcement Learning with Combinatorial Actions",
+    "available_resources": ["abstract", "introduction", "problem", "method", "architecture",
+                            "implementation", "related_work", "experiments", "conclusion",
+                            "limitations", "training", "data", "results"],
+    "pipeline_version": "ab12d6d79303", "schema_version": "paper-skill-v2",
+    "agent1_stats": {"pages": 28, "units": 23, "summarized": 19, "missing": 0, "seconds": 17.9}
+  }],
+  "purpose_matches": [{
+    "paper_id": "88ea9452a3e0",
+    "selected_resources": ["problem", "method", "experiments"],
+    "decision": "relevant",
+    "reason": "The paper directly addresses reinforcement learning for sequential decision-making under combinatorial action spaces with hard feasibility constraints. ...",
+    "useful_aspects": ["..."], "mismatches_or_gaps": ["..."]
+  }],
+  "selected_paper_ids": ["88ea9452a3e0"],
+  "code_result": {
+    "mode": "generated_codebase",
+    "repository_search": {"suitable": false, "repositories": [], "reason": "..."},
+    "generated": {
+      "run_id": "2aa20574c5b8",
+      "provider": "vertex", "model": "gemini-3.8-flash",
+      "files": ["pyproject.toml", "README.md", "lsflow/agent.py", "lsflow/train.py", "..."],
+      "review": {"status": "reviewed", "changes": ["..."], "unresolved": [], "python_syntax_errors": []},
+      "prompt_versions": {"writer": "code_writer_v1", "review_select": "code_review_select_v1", "reviewer": "code_reviewer_v1"}
+    }
+  }
+}
+```
 
-### Sample input
+`decision` is one of `relevant`, `partially_relevant`, `not_relevant`; the first two go on to Agent 3. `code_result.mode` is `existing_repository` (with `repository_search.repositories`) or `generated_codebase`. `review.status` is `reviewed` or `needs_attention` (unresolved issues or syntax errors remain); generated code is syntax-checked but never executed.
 
-- Paper: [Latent Spherical Flow Policy for Reinforcement Learning with Combinatorial Actions](https://arxiv.org/abs/2601.22211).
-- Version used: [arXiv:2601.22211v2](https://arxiv.org/abs/2601.22211v2), uploaded as `2601.22211v2.pdf`.
-- Experiment purpose:
+Download the generated code:
 
-> I want to develop a reinforcement learning method for sequential decision-making problems with combinatorial action spaces and hard feasibility constraints.
+```bash
+curl -sS --fail http://localhost:8000/generated/2aa20574c5b8/download -o generated.zip
+```
 
-![PDF upload and experiment purpose](docs/images/demo-input.png)
+The ZIP holds the final files plus `_writer_draft.json`, `_review.json` and `_generation_metadata.json`.
 
-### Run A: Code generation
+Error codes:
 
-The application created Paper Skills and judged the paper relevant. Agent 2 selected the `method`, `experiments`, and `results` resources. The final output listed generated files and provided a codebase download button.
+| Code | When |
+|---|---|
+| `400` | Empty `purpose` |
+| `422` | Missing `files` field (FastAPI validation) |
+| `404` | Unknown `run_id`; ids are restricted to `[A-Za-z0-9_-]` so `..` cannot reach other folders |
+| `500` | Agent 2 or 3 failed (for example missing Google credentials); detail says which stage |
+| `502` | Paper Processor rejected a PDF (not a PDF, empty, or scanned with < 200 characters of text), failed in Agent 1, or timed out; detail includes the processor's message |
 
-![Generated Paper Skills](docs/images/paper-skills.png)
+Timing of the sample run: Agent 1 18 s, Agent 2 11 s, GitHub search and ranking 10 s, writer 83 s, reviewer 205 s (each including its resource-selection call) — 5 min 27 s in total ([log](docs/sample_run_ms3.log)).
 
-![Purpose matching and selected resources](docs/images/purpose-matching.png)
+## 9. Monitoring
 
-![Generated codebase result](docs/images/generated-code.png)
+Both services log to stdout in one format, `%(asctime)s %(levelname)s [service] %(message)s`, which Cloud Run forwards to **Cloud Logging**. What is logged:
 
-This demonstrates the application flow from PDF input to code generation. The generated output includes assumptions and TODOs, including supplying an environment and combinatorial solver. It does not demonstrate successful training or reproduction of the paper's results. The tested code version had the repository-reuse return branch disabled, so the generation screen's message does not establish that no suitable repository existed.
+| Line | Where | Example from [docs/sample_run_ms3.log](docs/sample_run_ms3.log) |
+|---|---|---|
+| Every LLM call: provider, model, latency, token counts; failures log the exception | `backend/src/llm.py` | `llm_call ok provider=vertex model=gemini-3.8-flash latency_ms=5499 input_tokens=3409 output_tokens=242` |
+| Agent 2 resource selection with prompt version | `purpose_agent.py` | `Retrieval trace paper=88ea9452a3e0 prompt=purpose_select_v1 selected_resources=['problem', 'method', 'experiments']` |
+| Agent 2 decision with prompt version | `purpose_agent.py` | `Purpose decision paper=88ea9452a3e0 prompt=purpose_judge_v2 decision=relevant` |
+| Agent 3 writer / reviewer resource selection | `code_agent.py` | `Code-agent retrieval stage=reviewer paper=88ea9452a3e0 selected_resources=[...]` |
+| Agent 1 run summary and cache hits | `paper_processor/src/main.py` | `Created Paper Skill 88ea9452a3e0: resources=[...] stats={'pages': 28, 'units': 23, 'summarized': 19, 'missing': 0, 'seconds': 17.9}` |
+| Every HTTP request with status code | uvicorn | `"POST /pipeline HTTP/1.1" 200 OK` |
+| Errors | all | `logger.exception(...)` with traceback; the API returns 4xx/5xx with a message |
 
-### Run B: Repository discovery
+Locally: `docker compose logs -f agent-backend paper-processor`. On Cloud Run, in Logs Explorer:
 
-The repository-discovery example returned a candidate repository with an agent-assigned relevance score of 0.80. This is a retrieval result, not verification that the repository is an official or complete implementation.
+```text
+resource.type="cloud_run_revision" resource.labels.service_name="agent-backend" textPayload:"llm_call"
+```
 
-![Candidate repository result](docs/images/repository-result.png)
+shows one line per model call; `severity>=ERROR` shows failures. Token counts per call make the cost of a request visible: the sample run used about 40k input and 32k output tokens across seven backend calls.
 
-### Sample run artifacts
+<!-- TODO(Yilin, after deployment): Cloud Logging screenshot, e.g. docs/images/cloud-logging.png -->
 
-- [Pipeline execution log](docs/sample_run.log): execution records from a sample pipeline run.
-- [Generated code and configuration](sample_result/): the sample codebase produced by the pipeline.
-- [Generation metadata](sample_result/_generation_metadata.json): the run ID, timestamp, experiment purpose, input paper IDs, selected resources, model, assumptions, and generated file list.
+Training and evaluation runs are tracked separately in W&B (sections 4 and 5).
 
-These artifacts document pipeline execution and code generation. They do not establish successful training or reproduction of the paper's results.
+## 10. Tests
 
-## 8. Early experiments and next steps
+No test calls a model: LLM responses are replaced by fakes, so the suites are free, offline and deterministic. Each component has its own environment; from the component folder:
 
-### Initial results
+```bash
+cd backend         && uv sync && uv run pytest -q    # 28 tests
+cd paper_processor && uv sync && uv run pytest -q
+cd agent1          && uv sync && uv run pytest -q
+cd finetune        && uv sync && uv run pytest -q
+```
 
-We tested the pipeline using the LSFlow paper (`2601.22211v2.pdf`) and an experiment purpose involving reinforcement learning with combinatorial actions and hard feasibility constraints.
+| Suite | Covers |
+|---|---|
+| [backend/tests/test_api.py](backend/tests/test_api.py) | Integration tests through FastAPI's `TestClient`: status codes 200/400/422/500/502/404, skipping Agent 3 for irrelevant papers, ZIP download, path traversal rejected |
+| [backend/tests/test_purpose_agent.py](backend/tests/test_purpose_agent.py) | Agent 2 guards: unknown resource names dropped, fallback selection, invalid decision → `partially_relevant`, only declared resources readable, configurable range, prompt files load |
+| [backend/tests/test_code_agent.py](backend/tests/test_code_agent.py) | Writer → reviewer flow, independent reviewer selection, final files persisted, unresolved issues and syntax errors reported, unsafe paths rejected |
+| [backend/tests/test_llm.py](backend/tests/test_llm.py) | Provider switch and configuration errors |
+| [paper_processor/tests/](paper_processor/tests/) | `/process` with a fake Agent 1: caching by `pipeline_version`, file layout, 400/502 handling |
+| [agent1/tests/](agent1/tests/) | Outline/unit cutting, merge, metadata, end-to-end run with a fake model |
+| [finetune/tests/](finetune/tests/) | Pipeline steps, evaluation harness, judge, test-set loader |
 
-- The processor produced a Paper Skill containing structured summaries and metadata.
-- The purpose-matching agent selected relevant reference sections and classified the paper as relevant to the user's goal.
-- The application demonstrated repository discovery and initial code generation, with results displayed in the UI. The committed sample includes generated Python files, configuration, and generation metadata.
+## 11. Data and prompt versioning
 
-These results demonstrate the initial application workflow. Retrieval accuracy and generated-code correctness have not yet been quantitatively evaluated.
+- **Dataset and training data (DVC).** [dvc.yaml](dvc.yaml) defines the stages that select papers, cut units, label them with the teacher and build the tuning JSONL. Each stage lists the code and prompt files it depends on, so `dvc status` reports stale outputs after a prompt edit and `dvc repro` regenerates them. The remote is `gs://paper2baseline-data-2026/dvc-store`.
+- **Prompts** are versioned files in git: Agent 1 in [agent1/src/agent1/prompts/](agent1/src/agent1/prompts/) (`outline_v1`, `unit_v1`, `meta_v1`), Agent 2 in [backend/src/prompts/](backend/src/prompts/) (`purpose_select_v1`, `purpose_judge_v1`, `purpose_judge_v2`), Agent 3 in [backend/src/prompts/code/](backend/src/prompts/code/). Editing a prompt means adding a new version; the active version is logged with every run.
+- **Paper Skills** carry `schema_version` (`paper-skill-v2`), `outline_version`, `unit_version`, `meta_version`, the models used and a combined `pipeline_version`; the processor reuses a cached skill only when its `pipeline_version` matches the running code.
+- **Generated code** records provider, model, prompt versions, selected resources and the review in `_generation_metadata.json`.
+- **Training runs** are recorded in [finetune/runs/](finetune/runs/) and in W&B; evaluation runs upload their inputs, outputs and code snapshot as a W&B artifact.
 
-### Next steps
+## 12. Limitations and next steps
 
-- **Evaluate paper matching:** test additional relevant and irrelevant papers against human-reviewed decisions to assess whether the agent selects useful context and makes appropriate relevance judgments.
-- **Validate generated code:** add a small test environment and a concrete feasibility solver, then check installation, execution, and constraint satisfaction before attempting larger training experiments.
-- **Explore fine-tuning:** investigate whether fine-tuning on curated paper-analysis examples can improve extraction and relevance assessment.
-
-## 9. Application wireframe and working prototype
-
-### Milestone 1 wireframe
-
-The original Paper2Baseline design shows three stages: submitting a paper and project requirements, tracking job progress, and reviewing results and downloading an implementation package.
-
-![Milestone 1 application wireframe](docs/images/milestone1-wireframe.png)
-
-### Milestone 2 implementation
-
-The current Paper2Baseline prototype implements paper upload, experiment-purpose input, Paper Skill creation, relevance assessment, and code discovery/generation in a single Streamlit interface connected to the backend API. Section 7 shows the running interface and example results.
-
-The front end runs as its own container and communicates with the back end over HTTP rather than in-process calls. The Streamlit app (port 8501) posts the experiment purpose and uploaded PDFs to `agent-backend` (port 8000); `agent-backend` calls `paper-processor` (port 8001) once per PDF, and the two services exchange artifacts through the shared `/data` volume rather than through request bodies. [Section 2](#2-container-build-and-startup) gives the container boundaries and [Section 3](#3-pipeline) the full request path.
-
-Compared with the original wireframe, the milestone implementation combines submission and results into one page and exposes selected resources to make the agent workflow inspectable. Queued job tracking, compute-budget controls, execution validation, and reported-versus-reproduced metric comparisons remain planned features rather than implemented functionality.
+- **Generated code is reviewed, not executed.** Running it in a sandbox and comparing metrics with the paper's reported results (Agent 4) is the next milestone.
+- **One review pass.** The writer → reviewer loop stops after a single edit; iterating until "no major problem" and adding an experience agent that collects recurring mistakes is planned.
+- **Repository reuse is disabled for testing.** `CodeAgent.run()` always generates code; the `existing_repository` branch is kept but commented out (`[TEST]`). <!-- TODO(team): decide before submission -->
+- **Agent 2 is not yet evaluated.** The "2–4 resources" range and the `v1`/`v2` judge prompts are configurable so that a hand-labelled set of paper–purpose pairs can be used to compare accuracy, tokens and latency.
+- **Latency.** The reviewer call dominates end-to-end time (about 3 min on the sample); the request is still synchronous, so a job queue with polling is planned.
+- **Tuning gains are small and mixed** on a 12-unit gold set; more labelled data and a human-checked test set would make the comparison meaningful.

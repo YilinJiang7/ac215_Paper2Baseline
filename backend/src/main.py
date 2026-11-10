@@ -19,6 +19,10 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s [agent-backend] %(message)s",
 )
 logger = logging.getLogger(__name__)
+# The Google SDK logs one "AFC is enabled" and one "HTTP Request" line per call;
+# our own llm_call line already records model, latency and tokens.
+for _noisy in ("google_genai", "httpx"):
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
 
 app = FastAPI(title="Paper2Baseline Agent Backend", version="0.1.0")
 PROCESSOR_URL = os.getenv("PAPER_PROCESSOR_URL", "http://paper-processor:8001")
