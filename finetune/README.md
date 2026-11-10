@@ -1,6 +1,6 @@
 # finetune: supervised fine-tuning of the unit summarizer
 
-Fine-tunes Gemini 3.5 Flash-Lite on Vertex AI to summarize one paper unit (a section or subsection) the way the teacher model, Gemini 3.8 Flash, does. This is step 2 of the redesigned Agent 1. Training pairs are teacher labels in the `unit_v1` format. The tuned model is served from its own Vertex AI endpoint, and the backend can switch to it through an environment variable.
+Fine-tunes Gemini 3.5 Flash-Lite on Vertex AI to summarize one paper unit (a section or subsection) the way the teacher model, Gemini 3.8 Flash, does. This is step 2 of the redesigned Agent 1. Training pairs are teacher labels in the `unit_v1` format. The tuned model is served from its own Vertex AI endpoint. Agent 1 uses it by default; `AGENT1_UNIT_MODEL` on the paper processor switches to another model.
 
 This folder is new in Milestone 3. Design, formats and versions: [docs/agent1_ms3_design.md](../docs/agent1_ms3_design.md).
 
@@ -18,7 +18,7 @@ This folder is new in Milestone 3. Design, formats and versions: [docs/agent1_ms
 
 Each training example is one unit: the system instruction is `agent1/src/agent1/prompts/unit_v1.txt`, the user turn is `build_unit_prompt()` output, and the model turn is the teacher's cleaned JSON output (`summary`, `facts`, `secondary_tags`). Prompt and schema come from the shared `agent1` package, so labelling, tuning and inference use identical text.
 
-Papers are assigned by `finetune_data/dataset/finetune-v1/split.json`. Test papers are dropped, so they stay unseen for evaluation. On the 30 dataset papers, step 1 gives 212 train, 56 val and 61 test units.
+Papers are assigned by `finetune_data/dataset/finetune-v1/split.json`. Test papers are dropped, so they stay unseen for evaluation. On the 30 dataset papers, step 1 gives 212 train, 56 val and 61 test units. One train unit's teacher label failed, so the tuning files hold 211 train and 56 val examples.
 
 ## How to run
 
@@ -59,7 +59,16 @@ Each submit writes `runs/<display_name>.json` with the job name, data URIs and h
 
 `wait` and `log` create one W&B run per tuning job (id `tune-<job id>`; logging again updates it) with the train and eval loss and next-token accuracy per epoch, read from the job's `metrics.json`, plus token counts, duration and the endpoint. The job runs on Google's side, so it continues if your machine sleeps; run `log <job_name>` afterwards to record it.
 
-Smoke test result (2026-11-07): 16 train and 4 val examples, 36,934 billable tokens. Data validation passed, the job took 2h03m (almost all of it fixed overhead), it created a tuned endpoint, and the endpoint returned valid `unit_v1` JSON for an unseen test-paper unit in about 4 seconds. Plan the real run with several hours of buffer.
+Smoke test result (2026-11-07): 16 train and 4 val examples, 36,934 billable tokens. Data validation passed, the job took 2h03m (almost all of it fixed overhead), it created a tuned endpoint, and the endpoint returned valid `unit_v1` JSON for an unseen test-paper unit in about 4 seconds.
+
+## Results
+
+| Run | Tuning job | Data | Validation loss | Validation next-token accuracy | Job time |
+|---|---|---|---|---|---|
+| `summarizer-v1-20261109-0442` (submitted with `tune.py`) | `6959540267426775040` | 211 train, 56 val | 0.457 → 0.379 | 0.892 → 0.898 | 14 min |
+| `summarizer-v1-20261110-0341` (Vertex AI pipeline, [pipeline/](../pipeline/)) | `6690027977226321920` | same files | same at every step | same | 15 min |
+
+The first run's endpoint, `projects/959795059814/locations/us/endpoints/9195822673509220352`, is the one Agent 1 uses and the one evaluated against the base model. The pipeline run used the same files and settings and logged identical training and validation loss at every step, so it reproduces the first run. W&B runs: `tune-6959540267426775040` and `tune-6690027977226321920` in `ylesia2002-harvard-university/paper2baseline`. Base vs tuned results: [docs/hezi_evaluation.md](../docs/hezi_evaluation.md) and the main [README](../README.md), sections 4 to 6.
 
 ## Storage (GCS)
 

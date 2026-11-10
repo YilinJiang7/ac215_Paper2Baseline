@@ -22,7 +22,7 @@ Set up in project `paper2baseline` for this pipeline; the registry is meant to b
 |---|---|
 | APIs | Vertex AI (`aiplatform`), Artifact Registry (`artifactregistry`), Cloud Build (`cloudbuild`). The Cloud Run API is not enabled yet. |
 | Docker repository | `paper2baseline` in `us-central1` (Artifact Registry): `us-central1-docker.pkg.dev/paper2baseline/paper2baseline/`. Holds `finetune:latest`, the tune step's image. Other services can push their images here too. |
-| Service account | `paper2baseline-runtime@paper2baseline.iam.gserviceaccount.com`. Pipeline steps run as this account. It has object access on the bucket, but it still needs **Vertex AI User** (`roles/aiplatform.user`) on the project before the pipeline can start a tuning job. Only a project owner can grant it. |
+| Service account | `paper2baseline-runtime@paper2baseline.iam.gserviceaccount.com`. Pipeline steps run as this account. It has object access on the bucket and **Vertex AI User** (`roles/aiplatform.user`) on the project, which lets the pipeline start a tuning job. |
 | Pipeline root | `gs://paper2baseline-data-2026/pipelines` |
 
 Local development and testing use your own Application Default Credentials (`gcloud auth application-default login`), not this service account.
@@ -51,4 +51,4 @@ uv run python run.py --skip-tuning     # data steps only (no tuning job, a few m
 
 Data step options: `--no-reuse-labels --label-limit N` labels missing units (resuming, never overwriting); `--no-reuse-step1` rebuilds step 1 only when no output exists for that `outline_version`; `--publish` replaces published tuning files if a rebuild differs. The data steps run `label_units.py` and `build_jsonl.py` exactly as a manual run does; `split.json` is read from the bucket because the image does not contain `finetune_data/`.
 
-The pipeline runs in `us-central1` as `paper2baseline-runtime@paper2baseline.iam.gserviceaccount.com`, with `gs://paper2baseline-data-2026/pipelines` as its root. That account needs Vertex AI User on the project (to start the tuning job) and object access on the bucket (it has this). W&B logging is skipped inside the pipeline because no API key is passed in; run `uv run python src/tune.py log <job>` from `finetune/` afterwards to record the run.
+The pipeline runs in `us-central1` as `paper2baseline-runtime@paper2baseline.iam.gserviceaccount.com`, with `gs://paper2baseline-data-2026/pipelines` as its root. That account has Vertex AI User on the project (to start the tuning job) and object access on the bucket. W&B logging is skipped inside the pipeline because no API key is passed in; run `uv run python src/tune.py log <job>` from `finetune/` afterwards to record the run.

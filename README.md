@@ -2,13 +2,13 @@
 
 Paper2Baseline turns research PDFs plus an experiment purpose into a reviewed baseline codebase. Agent 1 converts each paper into a structured **Paper Skill**, Agent 2 judges which papers fit the purpose, and Agent 3 searches GitHub and, when nothing suitable exists, writes and reviews a codebase.
 
-Milestone 3 moves the whole system onto Google Cloud: a fine-tuned Gemini model on Vertex AI, a Vertex AI pipeline for the training data, Gemini for every agent, a tested and documented API, structured logging, and a Cloud Run deployment.
+Milestone 3 moves the whole system onto Google Cloud: a fine-tuned Gemini model on Vertex AI, a Vertex AI pipeline for the training data and tuning, Gemini for every agent, a tested and documented API, structured logging, and a Cloud Run deployment.
 
 **Team** (main responsibility in Milestone 3; everyone can speak to every part):
 
 | Member | Main responsibility |
 |---|---|
-| Ylesia Wu | Agent 1 redesign, fine-tuning on Vertex AI, W&B tracking |
+| Ylesia Wu | Agent 1 redesign, fine-tuning on Vertex AI, Vertex AI pipeline (tuning step), W&B tracking |
 | Tong Zhou | Dataset, teacher labelling, DVC, Vertex AI pipeline data steps |
 | Hezi Jiang | Base vs tuned evaluation, Agent 3 writer–reviewer |
 | Yilin Jiang | Backend: Gemini LLM client, Agent 2 prompts, API tests, logging, README |
@@ -137,9 +137,7 @@ Settings in `.env` (see [.env.example](.env.example)):
 
 ## 4. Training: fine-tuning the Agent 1 summarizer
 
-<!-- Owner: Ylesia. Please check the summary and add the W&B screenshot. -->
-
-Agent 1 step 2 summarizes one paper unit (a section or subsection) into `summary`, `facts` with source quotes and `secondary_tags`. We fine-tune **Gemini 3.5 Flash-Lite** on Vertex AI (PEFT/LoRA, adapter size 4, 2 epochs, location `us`) to do this the way the teacher model, Gemini 3.8 Flash with thinking, does. Training examples are teacher labels in the `unit_v1` format: 212 train and 56 validation units from 24 papers; the 6 test papers never enter tuning.
+Agent 1 step 2 summarizes one paper unit (a section or subsection) into `summary`, `facts` with source quotes and `secondary_tags`. We fine-tune **Gemini 3.5 Flash-Lite** on Vertex AI (PEFT/LoRA, adapter size 4, 2 epochs, location `us`) to do this the way the teacher model, Gemini 3.8 Flash with thinking, does. Training examples are teacher labels in the `unit_v1` format: 211 train and 56 validation units from 24 papers (one train unit whose teacher label failed is left out); the 6 test papers never enter tuning.
 
 Full details, settings and rationale: [finetune/README.md](finetune/README.md). Reproduce a run from `finetune/`:
 
@@ -152,7 +150,7 @@ uv run python src/tune.py wait <job_name>   # polls, then logs loss curves and t
 
 Each submission is recorded in [finetune/runs/](finetune/runs/) (job name, data URIs, hyperparameters), so any run can be repeated. The logged run `summarizer-v1-20261109-0442` produced the tuned endpoint used by the processor.
 
-**Evidence — W&B training run** `summarizer-v1-20261109-0442` (tuning job `6959540267426775040`, W&B run `tune-6959540267426775040`): validation loss falls from 0.455 to 0.38 over the two epochs and next-token accuracy on the validation set rises from 0.892 to 0.898.
+**Evidence — W&B training run** `summarizer-v1-20261109-0442` (tuning job `6959540267426775040`, W&B run `tune-6959540267426775040`): validation loss falls from 0.457 to 0.379 over the two epochs and next-token accuracy on the validation set rises from 0.892 to 0.898.
 
 ![W&B training curves](docs/images/wandb-tuning-train.png)
 
@@ -187,7 +185,7 @@ The tuned model covers more of the gold facts at slightly lower quote validity; 
 step 1 outline/units  →  teacher labels  →  build tuning JSONL  →  check files  →  tune (Vertex AI)
 ```
 
-The data steps reuse existing outputs in `datasets/finetune-v1/` and never overwrite them; the tuning step is skipped when the tuning files are unchanged. Steps run as `paper2baseline-runtime` with root `gs://paper2baseline-data-2026/pipelines`. Run it from `pipeline/`:
+The data steps reuse existing outputs in `datasets/finetune-v1/` and never overwrite them; the tuning-files step stops the run if the rebuilt files differ from the published ones (unless `--publish`). The tuning step runs unless `--skip-tuning` is given. Steps run as `paper2baseline-runtime` with root `gs://paper2baseline-data-2026/pipelines`. Run it from `pipeline/`:
 
 ```bash
 uv sync
@@ -198,7 +196,7 @@ uv run python run.py --skip-tuning     # data steps only
 
 Details, image build and options: [pipeline/README.md](pipeline/README.md).
 
-**Evidence — pipeline run** `paper2baseline-summarizer-20261109131338` in the Vertex AI console: the three data steps completed and the `tune summarizer` step was skipped by `condition-1` because the rebuilt tuning files matched the published ones. The tuned endpoint in use comes from the tuning job submitted with `tune.py` (section 4).
+**Evidence — pipeline run** `paper2baseline-summarizer-20261109223531` in the Vertex AI console: all five steps completed. The data steps rebuilt the tuning files from the published labels, and they matched the files used for the tuned model in section 4 (211 train, 56 validation). The tune step then started tuning job `6690027977226321920` with the same settings (2 epochs, adapter size 4). Its W&B run `tune-6690027977226321920` logged the same training and validation loss at every step as `tune-6959540267426775040` (validation loss 0.457 → 0.379), so the pipeline reproduces that training run. The application keeps using the endpoint from section 4.
 
 ![Vertex AI pipeline run](docs/images/vertex-pipeline.png)
 
@@ -370,4 +368,5 @@ cd finetune        && uv sync && uv run pytest -q
 - **Repository reuse is disabled for testing.** `CodeAgent.run()` always generates code; the `existing_repository` branch is kept but commented out (`[TEST]`). <!-- TODO(team): decide before submission -->
 - **Agent 2 is not yet evaluated.** The "2–4 resources" range and the `v1`/`v2` judge prompts are configurable so that a hand-labelled set of paper–purpose pairs can be used to compare accuracy, tokens and latency.
 - **Latency.** The reviewer call dominates end-to-end time (about 3 min on the sample); the request is still synchronous, so a job queue with polling is planned.
+- **Agent 1 summaries of long units run short.** The step 2 length target is 0.15 × the unit's words, clamped to 50–400, and the tuned v1 model stays well below it on long units: on the 9 test units with a target of 200 words or more, its summaries reach 18–72% of the target (median 52%), while the teacher's reach 85–98%. Units around 100 words are close to target. A v2 with a new `unit_version` prompt is planned; its labels would also cover the one train unit whose teacher label failed in `unit_v1`.
 - **Tuning gains are small and mixed** on a 12-unit gold set; more labelled data and a human-checked test set would make the comparison meaningful.
