@@ -175,7 +175,9 @@ uv run python run.py --skip-tuning     # data steps only
 
 Details, image build and options: [pipeline/README.md](pipeline/README.md).
 
-<!-- TODO(Tong): optional screenshot of the pipeline graph, e.g. docs/images/vertex-pipeline.png -->
+**Evidence — pipeline run** `paper2baseline-summarizer-20261109131338` in the Vertex AI console: the three data steps completed and the `tune summarizer` step was skipped by `condition-1` because the rebuilt tuning files matched the published ones. The tuned endpoint in use comes from the tuning job submitted with `tune.py` (section 4).
+
+![Vertex AI pipeline run](docs/images/vertex-pipeline.png)
 
 ## 7. Deployment on Cloud Run
 
