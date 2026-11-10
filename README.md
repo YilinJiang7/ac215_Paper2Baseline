@@ -4,6 +4,16 @@ Paper2Baseline turns research PDFs plus an experiment purpose into a reviewed ba
 
 Milestone 3 moves the whole system onto Google Cloud: a fine-tuned Gemini model on Vertex AI, a Vertex AI pipeline for the training data, Gemini for every agent, a tested and documented API, structured logging, and a Cloud Run deployment.
 
+**Team** (main responsibility in Milestone 3; everyone can speak to every part):
+
+| Member | Main responsibility |
+|---|---|
+| Ylesia Wu | Agent 1 redesign, fine-tuning on Vertex AI, W&B tracking |
+| Tong Zhou | Dataset, teacher labelling, DVC, Vertex AI pipeline data steps |
+| Hezi Jiang | Base vs tuned evaluation, Agent 3 writer–reviewer |
+| Yilin Jiang | Backend: Gemini LLM client, Agent 2 prompts, API tests, logging, README |
+| Mingjiao Diao | Cloud Run deployment, secrets, Cloud Logging |
+
 - [1. What changed since Milestone 2](#1-what-changed-since-milestone-2)
 - [2. System overview](#2-system-overview)
 - [3. Setup and local run](#3-setup-and-local-run)
