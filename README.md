@@ -62,6 +62,19 @@ Three containers, defined in [docker-compose.yml](docker-compose.yml):
 
 Offline components: [finetune_data/](finetune_data/) (dataset), [finetune/](finetune/) (labelling, tuning, evaluation), [pipeline/](pipeline/) (Vertex AI Pipeline).
 
+Repository layout, mapped to the roles in the course [project-setup template](https://github.com/dlops-io/project-setup-template/tree/milestone3) (our folders sit at the repository root and keep their Milestone 2 names):
+
+| Template role | Here |
+|---|---|
+| `api-service` | [backend/](backend/) |
+| `frontend-app` | [frontend/](frontend/) |
+| `data-processor` / `data-collector` | [paper_processor/](paper_processor/) + [agent1/](agent1/) at run time; [finetune_data/](finetune_data/) for the dataset |
+| `model-training` | [finetune/](finetune/) |
+| `ml-workflow` | [pipeline/](pipeline/) |
+| `model-deploy` / `deployment` | Cloud Run configuration (section 7) |
+
+Each component has its own `Dockerfile` and `pyproject.toml`; Python dependencies are pinned with a committed `uv.lock` and installed with `uv sync --frozen` in the images (frontend: pending). Tests live in each component's `tests/`.
+
 GCP resources (project `paper2baseline`):
 
 | Resource | Value |

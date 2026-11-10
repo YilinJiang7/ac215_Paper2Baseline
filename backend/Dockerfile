@@ -1,12 +1,13 @@
 FROM python:3.11-slim
 
-WORKDIR /app
+RUN pip install --no-cache-dir uv
 
-COPY pyproject.toml .
-RUN pip install --no-cache-dir uv && uv pip install --system .
+WORKDIR /app
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev
 
 COPY src ./src
-
+ENV PATH="/app/.venv/bin:$PATH"
 RUN mkdir -p /data/skills /data/generated
 
 EXPOSE 8000
