@@ -338,7 +338,7 @@ The screenshot was taken with an identity token in the request; the services cur
 
 ## 8. API
 
-The backend is a FastAPI service. Interactive documentation is generated from the code at `/docs` (Swagger UI) and `/openapi.json`.
+The backend is a FastAPI service. Interactive documentation is generated from the code at `/docs` (Swagger UI) and `/openapi.json`, locally at http://localhost:8000/docs and on Cloud Run at https://backend-62fjn5gcrq-uc.a.run.app/docs.
 
 ![Swagger UI of the agent backend](docs/images/api-docs.png)
 
@@ -410,7 +410,7 @@ Response (`200`), abridged from [docs/sample_pipeline_response.json](docs/sample
 }
 ```
 
-`decision` is one of `relevant`, `partially_relevant`, `not_relevant`; the first two go on to Agent 3. `code_result.mode` is `existing_repository` (with `repository_search.repositories`) or `generated_codebase`. `review.status` is `reviewed` or `needs_attention` (unresolved issues or syntax errors remain); generated code is syntax-checked but never executed.
+`decision` is one of `relevant`, `partially_relevant`, `not_relevant`; the first two go on to Agent 3, and `code_result` is `null` when no paper does. `code_result.mode` is `existing_repository` (with `repository_search.repositories`) or `generated_codebase`. `review.status` is `reviewed` or `needs_attention` (unresolved issues or syntax errors remain); generated code is syntax-checked but never executed.
 
 Download the generated code:
 
@@ -435,11 +435,11 @@ Timing of the sample run: Agent 1 18 s, Agent 2 11 s, GitHub search and ranking 
 
 ## 9. Monitoring
 
-Both services log to stdout in one format, `%(asctime)s %(levelname)s [service] %(message)s`, which Cloud Run forwards to **Cloud Logging**. What is logged:
+The processor and the backend write their logs to stdout/stderr in one format, `%(asctime)s %(levelname)s [service] %(message)s`; Cloud Run forwards both streams to **Cloud Logging**. What is logged:
 
 | Line | Where | Example from [docs/sample_run_ms3.log](docs/sample_run_ms3.log) |
 |---|---|---|
-| Every LLM call: provider, model, latency, token counts; failures log the exception | `backend/src/llm.py` | `llm_call ok provider=vertex model=gemini-3.8-flash latency_ms=5499 input_tokens=3409 output_tokens=242` |
+| Every Agent 2 / Agent 3 LLM call: provider, model, latency, token counts; failures log the exception | `backend/src/llm.py` | `llm_call ok provider=vertex model=gemini-3.8-flash latency_ms=5499 input_tokens=3409 output_tokens=242` |
 | Agent 2 resource selection with prompt version | `purpose_agent.py` | `Retrieval trace paper=88ea9452a3e0 prompt=purpose_select_v1 selected_resources=['problem', 'method', 'experiments']` |
 | Agent 2 decision with prompt version | `purpose_agent.py` | `Purpose decision paper=88ea9452a3e0 prompt=purpose_judge_v2 decision=relevant` |
 | Agent 3 writer / reviewer resource selection | `code_agent.py` | `Code-agent retrieval stage=reviewer paper=88ea9452a3e0 selected_resources=[...]` |
@@ -453,7 +453,7 @@ Locally: `docker compose logs -f agent-backend paper-processor`. On Cloud Run, i
 resource.type="cloud_run_revision" resource.labels.service_name="backend" textPayload:"llm_call"
 ```
 
-shows one line per model call; `severity>=ERROR` shows failures. Token counts per call make the cost of a request visible: the sample run used about 40k input and 32k output tokens across seven backend calls.
+shows one line per Agent 2 / Agent 3 model call. Our lines are plain text, so Cloud Logging stores them with severity `DEFAULT` (the `*` in the screenshot) and the level is part of the text: `textPayload:" ERROR "` finds our own error lines, including `llm_call failed`. `severity>=ERROR` finds the request log entries that Cloud Run writes for 5xx responses. Token counts per call make the cost of a request visible: the sample run used about 40k input and 32k output tokens across seven backend calls.
 
 **Evidence — Cloud Logging:** the query above in Logs Explorer on the deployed backend, last 24 hours: 21 `llm_call` lines, one per model call. The expanded line is from the 2026-11-10 run through the deployed frontend (run ID `722925327a44`, section 8): Gemini 3.8 Flash on Vertex AI, 5.3 s, 611 input and 68 output tokens. The `[agent-backend]` tag is the logger name, which is the same locally and on Cloud Run.
 
@@ -463,13 +463,13 @@ Training and evaluation runs are tracked separately in W&B (sections 4 and 5).
 
 ## 10. Tests
 
-No test calls a model: LLM responses are replaced by fakes, so the suites are free, offline and deterministic. Each component has its own environment; from the component folder:
+No test calls a model: LLM responses are replaced by fakes, so the suites are free, offline and deterministic. Each component has its own environment; from the repository root:
 
 ```bash
-cd backend         && uv sync && uv run pytest -q    # 30 tests
-cd paper_processor && uv sync && uv run pytest -q
-cd agent1          && uv sync && uv run pytest -q
-cd finetune        && uv sync && uv run pytest -q
+(cd backend         && uv sync && uv run pytest -q)    # 30 tests
+(cd paper_processor && uv sync && uv run pytest -q)
+(cd agent1          && uv sync && uv run pytest -q)
+(cd finetune        && uv sync && uv run pytest -q)
 ```
 
 | Suite | Covers |
