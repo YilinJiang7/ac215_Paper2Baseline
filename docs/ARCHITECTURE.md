@@ -1,5 +1,10 @@
 # Architecture Notes
 
+Milestone 3 status: the three services below run locally with Docker Compose and on
+Cloud Run (README sections 2 and 7). Agent 1 is the `agent1/` package with a
+fine-tuned summarizer; Agents 2 and 3 call Gemini on Vertex AI. This note keeps the
+reasoning behind the service boundaries and the retrieval design.
+
 ## Why three containers?
 
 The services are separated by operational responsibility rather than by the number of agents.
@@ -7,15 +12,15 @@ The services are separated by operational responsibility rather than by the numb
 1. **paper-processor**
    - PDF ingestion
    - PyMuPDF extraction
-   - Paper-to-Skill transformation
-   - Paper snapshot/version metadata
+   - Paper-to-Skill transformation (`agent1`: outline → tuned unit summarizer → merge/metadata)
+   - Paper snapshot/version metadata (`pipeline_version` cache key)
 
 2. **agent-backend**
    - lightweight agent harness
    - Agent 2 purpose matching
    - selective resource loading
    - GitHub Search API tool execution
-   - Agent 3 code generation fallback
+   - Agent 3 GitHub repository search, then writer → reviewer code generation when no suitable repository is found
 
 3. **frontend**
    - upload PDFs
@@ -29,7 +34,7 @@ skill loader, and tool-dispatch layer.
 
 ## Skill retrieval
 
-No vector database is used in this milestone.
+No vector database is used.
 
 Retrieval is hierarchical:
 

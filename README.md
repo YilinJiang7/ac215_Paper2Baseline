@@ -40,7 +40,7 @@ Milestone 3 moves the whole system onto Google Cloud: a fine-tuned Gemini model 
 | Agent 2 prompts | Inline strings; "prefer 2–4 resources" hard-coded | Versioned prompt files ([backend/src/prompts/](backend/src/prompts/)); the resource range is configurable; `purpose_judge_v2` defines the three decision labels |
 | Agent 3 | Single generation call producing a skeleton | Writer → reviewer pass: the reviewer selects its own evidence, edits the whole codebase, and reports unresolved issues; Python files are syntax-checked ([docs/writer_reviewer.md](docs/writer_reviewer.md)) |
 | Paper Skill cache | Keyed by PDF hash only | Keyed by PDF hash **and** `pipeline_version` (hash of prompts, schema and models), so a changed prompt or model reprocesses the paper |
-| API | Undocumented, untested | Documented below; 28 backend tests; path-safe download endpoint; processor timeout configurable |
+| API | Undocumented, untested | Documented below; 30 backend tests; path-safe download endpoint; processor timeout configurable |
 | Monitoring | Basic request logs | Structured `llm_call` lines with model, latency and token counts; retrieval and decision traces with prompt versions; Cloud Logging on Cloud Run |
 | Deployment | Local Docker Compose only | Three Cloud Run services, images in Artifact Registry, run as a dedicated service account (section 7) |
 | Shared storage | Docker volume shared by the containers | Cloud Storage bucket `paper2baseline-data-2026` mounted at `/data` in the processor and backend (section 7) |
@@ -162,8 +162,6 @@ Each submission is recorded in [finetune/runs/](finetune/runs/) (job name, data 
 
 ## 5. Evaluation: base vs tuned
 
-<!-- Owner: Hezi. Please check the summary. -->
-
 [finetune/src/evaluate.py](finetune/src/evaluate.py) runs the base and the tuned summarizer on held-out units, checks every fact quote against the source text, computes tag F1, and asks a judge model (Gemini 3.8 Flash) to score faithfulness and detail coverage. Results are logged to W&B with the full inputs, raw responses and judge explanations. Method, metrics and caveats: [docs/hezi_evaluation.md](docs/hezi_evaluation.md).
 
 On the 12-unit human-checked gold set ([saved summary](docs/hezi_evaluation_results.json)):
@@ -178,8 +176,6 @@ On the 12-unit human-checked gold set ([saved summary](docs/hezi_evaluation_resu
 The tuned model covers more of the gold facts at slightly lower quote validity; the [61-unit test run](docs/hezi_test_evaluation_results.json) gives a similar picture (higher detail coverage and teacher agreement, lower precision of retained facts). These are trade-offs on a small sample, not a demonstrated general win.
 
 ## 6. ML pipeline on Vertex AI
-
-<!-- Owner: Tong / Ylesia. Please check the summary. -->
 
 [pipeline/](pipeline/) defines a Vertex AI Pipeline (Kubeflow Pipelines v2) with the data steps and the tuning job:
 
@@ -464,7 +460,7 @@ Training and evaluation runs are tracked separately in W&B (sections 4 and 5).
 No test calls a model: LLM responses are replaced by fakes, so the suites are free, offline and deterministic. Each component has its own environment; from the component folder:
 
 ```bash
-cd backend         && uv sync && uv run pytest -q    # 28 tests
+cd backend         && uv sync && uv run pytest -q    # 30 tests
 cd paper_processor && uv sync && uv run pytest -q
 cd agent1          && uv sync && uv run pytest -q
 cd finetune        && uv sync && uv run pytest -q
@@ -474,7 +470,7 @@ cd finetune        && uv sync && uv run pytest -q
 |---|---|
 | [backend/tests/test_api.py](backend/tests/test_api.py) | Integration tests through FastAPI's `TestClient`: status codes 200/400/422/500/502/404, skipping Agent 3 for irrelevant papers, ZIP download, path traversal rejected |
 | [backend/tests/test_purpose_agent.py](backend/tests/test_purpose_agent.py) | Agent 2 guards: unknown resource names dropped, fallback selection, invalid decision → `partially_relevant`, only declared resources readable, configurable range, prompt files load |
-| [backend/tests/test_code_agent.py](backend/tests/test_code_agent.py) | Writer → reviewer flow, independent reviewer selection, final files persisted, unresolved issues and syntax errors reported, unsafe paths rejected |
+| [backend/tests/test_code_agent.py](backend/tests/test_code_agent.py) | Writer → reviewer flow, independent reviewer selection, final files persisted, unresolved issues and syntax errors reported, unsafe paths rejected; `run()` returns an existing repository when ranking is confident and generates otherwise |
 | [backend/tests/test_llm.py](backend/tests/test_llm.py) | Provider switch and configuration errors |
 | [paper_processor/tests/](paper_processor/tests/) | `/process` with a fake Agent 1: caching by `pipeline_version`, file layout, 400/502 handling |
 | [agent1/tests/](agent1/tests/) | Outline/unit cutting, merge, metadata, end-to-end run with a fake model |
@@ -492,7 +488,7 @@ cd finetune        && uv sync && uv run pytest -q
 
 - **Generated code is reviewed, not executed.** Running it in a sandbox and comparing metrics with the paper's reported results (Agent 4) is the next milestone.
 - **One review pass.** The writer → reviewer loop stops after a single edit; iterating until "no major problem" and adding an experience agent that collects recurring mistakes is planned.
-- **Repository reuse is disabled for testing.** `CodeAgent.run()` always generates code; the `existing_repository` branch is kept but commented out (`[TEST]`). <!-- TODO(team): decide before submission -->
+- **Repository reuse is judged by the model.** When the ranking call marks a GitHub candidate as suitable with confidence ≥ 0.65, Agent 3 returns it instead of generating code; that judgement is not yet validated against the dataset's official repositories.
 - **Agent 2 is not yet evaluated.** The "2–4 resources" range and the `v1`/`v2` judge prompts are configurable so that a hand-labelled set of paper–purpose pairs can be used to compare accuracy, tokens and latency.
 - **Latency.** The reviewer call dominates end-to-end time (about 3 min on the sample); the request is still synchronous, so a job queue with polling is planned.
 - **Tuning gains are small and mixed** on a 12-unit gold set; more labelled data and a human-checked test set would make the comparison meaningful.

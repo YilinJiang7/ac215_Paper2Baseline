@@ -329,13 +329,12 @@ Only return resource names that are actually available for that paper.
         candidates = self.discover_repositories(manifests)
         ranked = self.rank_repositories(purpose, manifests, candidates)
 
-        # [TEST] Temporarily disable the existing-repository branch for testing.
-        # if ranked["suitable"]:
-        #     return {
-        #         "mode": "existing_repository",
-        #         "repository_search": ranked,
-        #         "generated": None,
-        #     }
+        if ranked["suitable"]:
+            return {
+                "mode": "existing_repository",
+                "repository_search": ranked,
+                "generated": None,
+            }
 
         generated = self.generate_codebase(purpose, manifests)
         return {

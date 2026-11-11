@@ -85,3 +85,36 @@ def test_pipeline_returns_reviewed_code_and_download(client, data_root, monkeypa
     generated = response.json()["code_result"]["generated"]
     assert generated["review"]["status"] == "reviewed"
     assert client.get(f"/generated/{generated['run_id']}/download").status_code == 200
+
+
+def test_run_uses_existing_repository_when_ranking_is_confident(data_root, monkeypatch):
+    from src import code_agent
+
+    write_skill(data_root, "p1", {"method": "Method"})
+    candidate = {"html_url": "https://github.com/example/impl", "full_name": "example/impl",
+                 "description": "Official code", "stars": 10, "language": "Python"}
+    monkeypatch.setattr(code_agent, "search_repositories", lambda query, per_page=5: [candidate])
+    llm = FakeLLM([{"suitable": True, "repositories": [
+        {"html_url": candidate["html_url"], "confidence": 0.9, "reason": "official implementation"}]}])
+
+    result = code_agent.CodeAgent(llm).run("Implement the method", ["p1"])
+
+    assert result["mode"] == "existing_repository"
+    assert result["generated"] is None
+    assert result["repository_search"]["repositories"][0]["html_url"] == candidate["html_url"]
+    assert len(llm.calls) == 1  # ranking only; no writer or reviewer call
+
+
+def test_run_generates_when_no_repository_is_suitable(data_root, monkeypatch):
+    from src import code_agent
+
+    write_skill(data_root, "p1", {"method": "Method"})
+    monkeypatch.setattr(code_agent, "search_repositories", lambda query, per_page=5: [])
+    final = {**bundle("print('ok')\n"), "review": {"changes": [], "unresolved": []}}
+    llm = FakeLLM([{"papers": {"p1": ["method"]}}, bundle("pass\n"), {}, final])
+
+    result = code_agent.CodeAgent(llm).run("Implement the method", ["p1"])
+
+    assert result["mode"] == "generated_codebase"
+    assert result["repository_search"]["suitable"] is False
+    assert result["generated"]["review"]["status"] == "reviewed"
