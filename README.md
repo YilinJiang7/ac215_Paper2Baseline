@@ -9,7 +9,7 @@ Milestone 3 moves the whole system onto Google Cloud: a fine-tuned Gemini model 
 | Member | Main responsibility |
 |---|---|
 | Ylesia Wu | Agent 1 redesign, fine-tuning on Vertex AI, Vertex AI pipeline (tuning step), W&B tracking |
-| Tong Zhou | Dataset, teacher labelling, DVC, Vertex AI pipeline data steps |
+| Tong Zhou | Dataset, teacher labelling, gold set, Agent 1 merge step, Paper Skill cache in the processor, DVC, Vertex AI pipeline data steps |
 | Hezi Jiang | Base vs tuned evaluation, Agent 3 writer–reviewer |
 | Yilin Jiang | Backend: Gemini LLM client, Agent 2 prompts, API tests, logging, README |
 | Mingjiao Diao | Cloud Run deployment, secrets, Cloud Logging |
@@ -141,7 +141,11 @@ Settings in `.env` (see [.env.example](.env.example)):
 
 Agent 1 step 2 summarizes one paper unit (a section or subsection) into `summary`, `facts` with source quotes and `secondary_tags`. We fine-tune **Gemini 3.5 Flash-Lite** on Vertex AI (PEFT/LoRA, adapter size 4, 2 epochs, location `us`) to do this the way the teacher model, Gemini 3.8 Flash with thinking, does. Training examples are teacher labels in the `unit_v1` format: 211 train and 56 validation units from 24 papers (one train unit whose teacher label failed is left out); the 6 test papers never enter tuning.
 
-Full details, settings and rationale: [finetune/README.md](finetune/README.md). Reproduce a run from `finetune/`:
+Full details, settings and rationale: [finetune/README.md](finetune/README.md).
+
+The training data comes before tuning: [finetune_data/](finetune_data/) selects and verifies the 30 papers and splits them by paper (seed 215, 18 / 6 / 6); Agent 1 step 1 cuts them into 329 units; [finetune/src/label_units.py](finetune/src/label_units.py) labels each unit with the teacher (328 of 329 succeeded; one CQL unit failed because of control characters in its math text); and `build_jsonl.py` turns the train and validation labels into Vertex AI tuning files. All of these outputs are published under `gs://paper2baseline-data-2026/datasets/finetune-v1/` and tracked with DVC, so `dvc pull` at the repository root fetches them without calling any model (section 11).
+
+Reproduce a run from `finetune/`:
 
 ```bash
 gcloud auth application-default login && uv run wandb login
@@ -164,6 +168,8 @@ Each submission is recorded in [finetune/runs/](finetune/runs/) (job name, data 
 
 [finetune/src/evaluate.py](finetune/src/evaluate.py) runs the base and the tuned summarizer on held-out units, checks every fact quote against the source text, computes tag F1, and asks a judge model (Gemini 3.8 Flash) to score faithfulness and detail coverage. Results are logged to W&B with the full inputs, raw responses and judge explanations. Method, metrics and caveats: [docs/hezi_evaluation.md](docs/hezi_evaluation.md).
 
+The gold set ([finetune/src/gold_set.py](finetune/src/gold_set.py)) is 12 units from the 6 test papers, two per paper, whose teacher labels were checked by hand against the paper: 118 of 120 facts are supported by their quote (2 had the wrong fact type) and 10 of 12 summaries were accepted. The checked labels are stored under `datasets/finetune-v1/eval/unit_v1/`.
+
 On the 12-unit human-checked gold set ([saved summary](docs/hezi_evaluation_results.json)):
 
 | Metric | Base | Tuned |
@@ -180,7 +186,7 @@ The tuned model covers more of the gold facts at slightly lower quote validity; 
 [pipeline/](pipeline/) defines a Vertex AI Pipeline (Kubeflow Pipelines v2) with the data steps and the tuning job:
 
 ```text
-step 1 outline/units  →  teacher labels  →  build tuning JSONL  →  check files  →  tune (Vertex AI)
+step 1 outline/units  →  teacher labels  →  tuning files (rebuild + compare)  →  tune (Vertex AI)
 ```
 
 The data steps reuse existing outputs in `datasets/finetune-v1/` and never overwrite them; the tuning-files step stops the run if the rebuilt files differ from the published ones (unless `--publish`). The tuning step runs unless `--skip-tuning` is given. Steps run as `paper2baseline-runtime` with root `gs://paper2baseline-data-2026/pipelines`. Run it from `pipeline/`:
@@ -478,7 +484,14 @@ cd finetune        && uv sync && uv run pytest -q
 
 ## 11. Data and prompt versioning
 
-- **Dataset and training data (DVC).** [dvc.yaml](dvc.yaml) defines the stages that select papers, cut units, label them with the teacher and build the tuning JSONL. Each stage lists the code and prompt files it depends on, so `dvc status` reports stale outputs after a prompt edit and `dvc repro` regenerates them. The remote is `gs://paper2baseline-data-2026/dvc-store`.
+- **Dataset and training data (DVC).** [dvc.yaml](dvc.yaml) defines four stages: `papers` (select and download), `outline` (Agent 1 step 1 units), `label` (teacher labels) and `build_jsonl` (tuning files). Each stage lists the code and prompt files it depends on, and [dvc.lock](dvc.lock) pins the hash of every output. The outputs were produced by the scripts above and recorded with `dvc commit`; the remote is `gs://paper2baseline-data-2026/dvc-store`.
+
+  ```bash
+  dvc pull      # fetch the exact dataset, units, labels and tuning files (needs gcloud ADC)
+  dvc status    # after editing a prompt or script: lists the stages whose outputs are now stale
+  ```
+
+  `dvc repro` would rerun the stale stages, including teacher labelling, which calls Gemini 3.8 Flash on every unit (cost, and the new labels will not be identical), so a prompt change should become a new version (`unit_v2`, `finetune-v2`) rather than overwrite `finetune-v1`.
 - **Prompts** are versioned files in git: Agent 1 in [agent1/src/agent1/prompts/](agent1/src/agent1/prompts/) (`outline_v1`, `unit_v1`, `meta_v1`), Agent 2 in [backend/src/prompts/](backend/src/prompts/) (`purpose_select_v1`, `purpose_judge_v1`, `purpose_judge_v2`), Agent 3 in [backend/src/prompts/code/](backend/src/prompts/code/). Editing a prompt means adding a new version; the active version is logged with every run.
 - **Paper Skills** carry `schema_version` (`paper-skill-v2`), `outline_version`, `unit_version`, `meta_version`, the models used and a combined `pipeline_version`; the processor reuses a cached skill only when its `pipeline_version` matches the running code.
 - **Generated code** records provider, model, prompt versions, selected resources and the review in `_generation_metadata.json`.
