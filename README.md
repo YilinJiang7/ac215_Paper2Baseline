@@ -501,7 +501,7 @@ No test calls a model: LLM responses are replaced by fakes, so the suites are fr
 
 - **Generated code is reviewed, not executed.** Running it in a sandbox and comparing metrics with the paper's reported results (Agent 4) is the next milestone.
 - **One review pass.** The writer → reviewer loop stops after a single edit; iterating until "no major problem" and adding an experience agent that collects recurring mistakes is planned.
-- **Repository reuse is judged by the model.** When the ranking call marks a GitHub candidate as suitable with confidence ≥ 0.65, Agent 3 returns it instead of generating code; that judgement is not yet validated against the dataset's official repositories.
+- **Repository reuse is judged by the model.** When the ranking call marks a GitHub candidate as suitable with confidence ≥ 0.65, Agent 3 returns it instead of generating code; on the deployed system it found the official DDIM repository (`ermongroup/ddim`, confidence 0.98), but it has not yet been evaluated on the 30 dataset papers.
 - **Agent 2 is not yet evaluated.** The "2–4 resources" range and the `v1`/`v2` judge prompts are configurable so that a hand-labelled set of paper–purpose pairs can be used to compare accuracy, tokens and latency.
 - **Latency.** The reviewer call dominates end-to-end time (about 3 min on the sample); the request is still synchronous, so a job queue with polling is planned.
 - **Tuning gains are small and mixed** on a 12-unit gold set; more labelled data and a human-checked test set would make the comparison meaningful.
