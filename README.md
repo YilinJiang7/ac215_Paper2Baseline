@@ -211,8 +211,8 @@ The system runs as three Cloud Run services in `us-central1`, one per Dockerfile
 | Service | URL | Calls |
 |---|---|---|
 | `frontend` (Streamlit) | https://frontend-62fjn5gcrq-uc.a.run.app | `backend` |
-| `backend` (FastAPI) | https://backend-62fjn5gcrq-uc.a.run.app | `paper-processor`, Vertex AI |
-| `paper-processor` (FastAPI) | https://paper-processor-62fjn5gcrq-uc.a.run.app | Vertex AI (tuned Agent 1 endpoint) |
+| `backend` (FastAPI) | https://backend-62fjn5gcrq-uc.a.run.app/docs | `paper-processor`, Vertex AI |
+| `paper-processor` (FastAPI) | https://paper-processor-62fjn5gcrq-uc.a.run.app/docs | Vertex AI (tuned Agent 1 endpoint) |
 
 ### Configuration
 
