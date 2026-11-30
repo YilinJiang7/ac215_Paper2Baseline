@@ -1,0 +1,84 @@
+"""Integration tests for the Code Runner HTTP API (FastAPI TestClient)."""
+from __future__ import annotations
+
+import time
+
+from conftest import needs_uv
+
+
+def test_health(client):
+    assert client.get("/health").json() == {"status": "ok"}
+
+
+def test_unknown_run_is_404(client):
+    r = client.post("/executions", json={"run_id": "missing"})
+    assert r.status_code == 404
+    assert r.json()["detail"] == "Generated run not found."
+
+
+def test_bad_ids_are_rejected(client, make_run):
+    make_run("ok_metrics")
+    assert client.post("/executions", json={"run_id": "../ok_metrics"}).status_code == 422
+    assert client.post("/executions", json={"run_id": "ok_metrics", "dataset_id": "../x"}).status_code == 422
+    assert client.post("/executions", json={"run_id": "ok_metrics", "run_timeout": 0}).status_code == 422
+    assert client.get("/executions/ok_metrics/bad.id").status_code == 422
+    assert client.get("/executions/ok_metrics/unknown").status_code == 404
+    assert client.get("/executions/ok_metrics/unknown/logs").status_code == 404
+
+
+def test_unknown_dataset_is_404(client, make_run):
+    make_run("ok_metrics")
+    r = client.post("/executions", json={"run_id": "ok_metrics", "dataset_id": "nope"})
+    assert r.status_code == 404
+    assert r.json()["detail"] == "Dataset not found."
+
+
+@needs_uv
+def test_wait_returns_the_full_result(client, make_run, make_dataset):
+    make_run("ok_metrics")
+    make_dataset("ok_metrics", "ds1")
+    r = client.post("/executions", json={"run_id": "ok_metrics", "dataset_id": "ds1", "wait": True})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status"] == "succeeded"
+    assert body["metrics_raw"]["accuracy"] == 0.75
+    assert body["dataset_id"] == "ds1"
+
+    same = client.get(f"/executions/ok_metrics/{body['execution_id']}").json()
+    assert same["code_sha256"] == body["code_sha256"]
+    assert [e["execution_id"] for e in client.get("/executions/ok_metrics").json()] == [body["execution_id"]]
+
+
+@needs_uv
+def test_async_start_then_poll_status_and_logs(client, make_run):
+    make_run("crash")
+    r = client.post("/executions", json={"run_id": "crash"})
+    assert r.status_code == 202
+    queued = r.json()
+    assert queued["status"] == "queued"
+    url = f"/executions/crash/{queued['execution_id']}"
+
+    for _ in range(300):
+        body = client.get(url).json()
+        if body["status"] not in {"queued", "installing", "running"}:
+            break
+        time.sleep(0.1)
+    assert body["status"] == "failed"
+    assert "ValueError" in body["error_summary"]
+
+    first = client.get(f"{url}/logs", params={"stream": "stdout", "limit": 7}).json()
+    assert first["text"] == "loading" and first["finished"] is True
+    rest = client.get(f"{url}/logs", params={"stream": "stdout", "offset": first["next_offset"]}).json()
+    assert rest["text"] == " data\n"
+    assert "Traceback" in client.get(f"{url}/logs", params={"stream": "stderr"}).json()["text"]
+    assert client.get(f"{url}/logs", params={"stream": "other"}).status_code == 422
+
+
+@needs_uv
+def test_spec_in_request_overrides_entry(client, make_run):
+    make_run("ok_metrics")
+    r = client.post("/executions", json={"run_id": "ok_metrics", "wait": True,
+                                         "spec": {"command": "python -c \"print('custom')\""}})
+    body = r.json()
+    assert body["spec"]["source"] == "request"
+    assert "custom" in body["phases"][-1]["tails"]["stdout"]

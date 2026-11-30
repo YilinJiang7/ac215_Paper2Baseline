@@ -1,0 +1,1 @@
+{"run_id": "with_metadata", "entry_command": ["python", "train.py", "--epochs", "1"], "code_revision": 2}
