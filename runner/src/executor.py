@@ -110,18 +110,38 @@ def read_metrics(code_dir: Path, metrics_path: str) -> tuple[Any, str]:
 INSTALL_PASSTHROUGH = ("PIP_EXTRA_INDEX_URL", "PIP_INDEX_URL", "UV_TORCH_BACKEND", "UV_EXTRA_INDEX_URL")
 
 
+def _poetry_requirement(name: str, spec: object) -> str:
+    """A pip requirement for one Poetry dependency; only the lower bound is kept."""
+    version = spec.get("version", "") if isinstance(spec, dict) else spec if isinstance(spec, str) else ""
+    version = version.strip()
+    if version[:1] in {"^", "~"}:
+        return f"{name}>={version[1:].lstrip('=')}"
+    return f"{name}{version}" if version[:1] in {">", "<", "=", "!"} else name
+
+
 def requirements_file(code_dir: Path, dependency_file: str, workdir: Path) -> Path | None:
     """A pip requirements file for the program, or None if it has no dependencies.
 
-    For pyproject.toml only `[project].dependencies` is used, so the project
-    itself never has to be buildable.
+    For pyproject.toml only the dependency list is used, so the project itself
+    never has to be buildable: `[project].dependencies` first; if that is
+    missing, a requirements.txt next to it; if that is missing too, the names
+    under `[tool.poetry.dependencies]`.
     """
     source = code_dir / dependency_file
     if source.name != "pyproject.toml":
         return source if source.read_text(encoding="utf-8", errors="replace").strip() else None
-    dependencies = tomllib.loads(source.read_text(encoding="utf-8")).get("project", {}).get("dependencies", [])
+    document = tomllib.loads(source.read_text(encoding="utf-8"))
+    dependencies = document.get("project", {}).get("dependencies", [])
     if not isinstance(dependencies, list) or not all(isinstance(d, str) for d in dependencies):
         raise ValueError("[project].dependencies must be a list of strings")
+    if not dependencies:
+        fallback = source.with_name("requirements.txt")
+        if fallback.is_file() and fallback.read_text(encoding="utf-8", errors="replace").strip():
+            return fallback
+        poetry = document.get("tool", {}).get("poetry", {}).get("dependencies", {})
+        if isinstance(poetry, dict):
+            dependencies = [_poetry_requirement(name, spec) for name, spec in poetry.items()
+                            if name.lower() != "python"]
     if not dependencies:
         return None
     target = workdir / "requirements.txt"
@@ -175,7 +195,10 @@ def install(spec_dependency_file: str | None, *, code_dir: Path, venv: Path, hom
         return phase
     if requirements is None:
         return phase
-    give_to(settings.sandbox_user, requirements) if requirements.parent == workdir else None
+    if requirements.parent == workdir:
+        give_to(settings.sandbox_user, requirements)
+    with (exec_dir / log_name).open("a", encoding="utf-8") as log:
+        log.write(f"[runner] installing: {' '.join(requirements.read_text(encoding='utf-8').split())}\n")
     remaining = max(1, int(deadline - time.monotonic()))
     pip = run_phase("install", install_command(settings, uv, venv, requirements),
                     timeout=remaining, append=True, **common)
@@ -261,7 +284,7 @@ def _run(result: ExecutionResult, run_dir: Path, exec_dir: Path, workdir: Path, 
                       max_log_bytes=settings.max_log_bytes, kill_grace=settings.kill_grace,
                       preexec=limiter(result.limits), user=settings.sandbox_user or None)
     # Scratch paths in tracebacks are noise for whoever reads the feedback.
-    for prefix in {f"{code_dir.resolve()}/", f"{code_dir}/"}:
+    for prefix in sorted({f"{code_dir.resolve()}/", f"{code_dir}/"}, key=len, reverse=True):
         phase.tails = {stream: text.replace(prefix, "") for stream, text in phase.tails.items()}
     result.phases.append(phase)
 

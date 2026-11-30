@@ -270,3 +270,16 @@ def test_install_command_uses_pip_of_the_base_interpreter_when_present(tmp_path,
         command = install_command(settings, "uv", tmp_path / "venv", tmp_path / "requirements.txt")
         assert command[: len(expected)] == expected
         assert command[-2:] == ["-r", str(tmp_path / "requirements.txt")]
+
+
+def test_pyproject_without_project_dependencies_falls_back(tmp_path):
+    code = tmp_path / "code"
+    code.mkdir()
+    (code / "pyproject.toml").write_text(
+        '[tool.poetry]\nname = "x"\n[tool.poetry.dependencies]\npython = ">=3.8"\ntorch = "^2.0.0"\n'
+        'pandas = "~1.5"\nnumpy = ">=1.26"\ntqdm = "*"\nrich = {version = "^13.0", optional = true}\n')
+    assert requirements_file(code, "pyproject.toml", tmp_path).read_text() == (
+        "torch>=2.0.0\npandas>=1.5\nnumpy>=1.26\ntqdm\nrich>=13.0\n")
+
+    (code / "requirements.txt").write_text("torch>=2.0.0\n")
+    assert requirements_file(code, "pyproject.toml", tmp_path) == code / "requirements.txt"
