@@ -1,0 +1,9 @@
+# Installed once into the image's system interpreter. Every run's venv can see
+# these, so a generated program that needs them installs in seconds.
+# torch is installed separately in the Dockerfile from the CPU-only index.
+numpy
+pandas
+scikit-learn
+scipy
+matplotlib
+tqdm
