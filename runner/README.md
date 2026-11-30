@@ -26,7 +26,7 @@ A request can override the command, dependency file and metrics path, so a codeb
 1. Resolve the spec (request, then metadata, then fallback). Nothing runnable gives status `invalid_spec`.
 2. Copy the program's files to a scratch folder on local disk. Agent 3's bookkeeping files (`_generation_*`, `_writer_*`, `_review*`) are left out. A SHA-256 over the copied files is recorded as `code_sha256`, because a revised codebase keeps its `run_id`.
 3. Copy the dataset folder, if one was given, to `data/` in the scratch folder.
-4. Create a venv with `uv`, then install the dependencies into it with the base interpreter's `pip` (with `uv` if that interpreter has no pip). From `pyproject.toml` only `[project].dependencies` is installed, so the project itself does not have to be buildable.
+4. Create a venv with `uv`, then install the dependencies into it with the base interpreter's `pip` (with `uv` if that interpreter has no pip). From `pyproject.toml` only the dependency list is installed, so the project itself does not have to be buildable: `[project].dependencies`, else a `requirements.txt` next to it, else the names under `[tool.poetry.dependencies]`.
 5. Run the entry command with a timeout.
 6. Read the metrics file, copy back small files the program created, write `result.json`, delete the scratch folder.
 
@@ -179,4 +179,4 @@ The image has numpy, pandas, scikit-learn, scipy, matplotlib, tqdm and CPU-only 
 cd runner && uv sync && uv run pytest -q --cov=src
 ```
 
-62 tests. They run the fixture programs in `tests/fixtures/runs/` as real child processes (success, crash, hang, heavy output, no entry point, entry from metadata). Nothing is downloaded and no model is called. The tests that create a venv need `uv` on the PATH and are skipped without it.
+63 tests. They run the fixture programs in `tests/fixtures/runs/` as real child processes (success, crash, hang, heavy output, no entry point, entry from metadata). Nothing is downloaded and no model is called. The tests that create a venv need `uv` on the PATH and are skipped without it.
