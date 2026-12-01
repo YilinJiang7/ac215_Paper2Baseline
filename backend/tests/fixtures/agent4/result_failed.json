@@ -1,0 +1,79 @@
+{
+  "schema_version": "execution_v1",
+  "run_id": "crash",
+  "execution_id": "20261201T000349-274443",
+  "status": "failed",
+  "message": "program exited with code 1",
+  "code_sha256": "9b1e92d12d3ca4bd4141a74e809041b40a7ded1e775e9040fa0e3db4dec81a20",
+  "code_revision": null,
+  "spec": {
+    "command": [
+      "python",
+      "main.py"
+    ],
+    "dependency_file": "pyproject.toml",
+    "metrics_path": "metrics.json",
+    "source": "fallback"
+  },
+  "dataset_id": null,
+  "data_dir": null,
+  "phases": [
+    {
+      "name": "install",
+      "command": [
+        "/usr/local/bin/uv",
+        "venv",
+        "--system-site-packages",
+        "--python",
+        "/app/m4/runner/.venv/bin/python",
+        "/app/fx/work/crash-20261201T000349-274443/venv"
+      ],
+      "exit_code": 0,
+      "duration_s": 0.009,
+      "timed_out": false,
+      "timeout_s": 300,
+      "logs": {
+        "install": "install.log"
+      },
+      "tails": {
+        "install": "Using CPython 3.11.18 interpreter at: /app/m4/runner/.venv/bin/python\nCreating virtual environment at: /app/fx/work/crash-20261201T000349-274443/venv\n"
+      },
+      "truncated": {
+        "install": false
+      }
+    },
+    {
+      "name": "run",
+      "command": [
+        "python",
+        "main.py"
+      ],
+      "exit_code": 1,
+      "duration_s": 0.035,
+      "timed_out": false,
+      "timeout_s": 600,
+      "logs": {
+        "stdout": "stdout.log",
+        "stderr": "stderr.log"
+      },
+      "tails": {
+        "stdout": "loading data\n",
+        "stderr": "Traceback (most recent call last):\n  File \"main.py\", line 8, in <module>\n    load(\"data/train.csv\")\n  File \"main.py\", line 5, in load\n    raise ValueError(f\"expected column 'label' in {path}\")\nValueError: expected column 'label' in data/train.csv\n"
+      },
+      "truncated": {
+        "stdout": false,
+        "stderr": false
+      }
+    }
+  ],
+  "error_summary": "Traceback (most recent call last):\n  File \"main.py\", line 8, in <module>\n    load(\"data/train.csv\")\n  File \"main.py\", line 5, in load\n    raise ValueError(f\"expected column 'label' in {path}\")\nValueError: expected column 'label' in data/train.csv",
+  "metrics_raw": null,
+  "metrics_error": "metrics.json was not written",
+  "output_files": [],
+  "limits": {
+    "max_file_mb": 1024
+  },
+  "created_at": "2026-12-01T00:03:49.262883+00:00",
+  "started_at": "2026-12-01T00:03:49.262929+00:00",
+  "finished_at": "2026-12-01T00:03:49.311183+00:00"
+}

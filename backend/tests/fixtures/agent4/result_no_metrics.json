@@ -1,0 +1,79 @@
+{
+  "schema_version": "execution_v1",
+  "run_id": "noisy",
+  "execution_id": "20261201T000353-d5518c",
+  "status": "succeeded",
+  "message": "",
+  "code_sha256": "2b1c60a41b8249da8a637afd677e17d622168db89306ca4f738bfac525bdfa20",
+  "code_revision": null,
+  "spec": {
+    "command": [
+      "python",
+      "main.py"
+    ],
+    "dependency_file": "pyproject.toml",
+    "metrics_path": "metrics.json",
+    "source": "fallback"
+  },
+  "dataset_id": null,
+  "data_dir": null,
+  "phases": [
+    {
+      "name": "install",
+      "command": [
+        "/usr/local/bin/uv",
+        "venv",
+        "--system-site-packages",
+        "--python",
+        "/app/m4/runner/.venv/bin/python",
+        "/app/fx/work/noisy-20261201T000353-d5518c/venv"
+      ],
+      "exit_code": 0,
+      "duration_s": 0.017,
+      "timed_out": false,
+      "timeout_s": 300,
+      "logs": {
+        "install": "install.log"
+      },
+      "tails": {
+        "install": "Using CPython 3.11.18 interpreter at: /app/m4/runner/.venv/bin/python\nCreating virtual environment at: /app/fx/work/noisy-20261201T000353-d5518c/venv\n"
+      },
+      "truncated": {
+        "install": false
+      }
+    },
+    {
+      "name": "run",
+      "command": [
+        "python",
+        "main.py"
+      ],
+      "exit_code": 0,
+      "duration_s": 0.066,
+      "timed_out": false,
+      "timeout_s": 600,
+      "logs": {
+        "stdout": "stdout.log",
+        "stderr": "stderr.log"
+      },
+      "tails": {
+        "stdout": " 19857 loss=0.123456789\nstep 19858 loss=0.123456789\nstep 19859 loss=0.123456789\nstep 19860 loss=0.123456789\nstep 19861 loss=0.123456789\nstep 19862 loss=0.123456789\nstep 19863 loss=0.123456789\nstep 19864 loss=0.123456789\nstep 19865 loss=0.123456789\nstep 19866 loss=0.123456789\nstep 19867 loss=0.123456789\nstep 19868 loss=0.123456789\nstep 19869 loss=0.123456789\nstep 19870 loss=0.123456789\nstep 19871 loss=0.123456789\nstep 19872 loss=0.123456789\nstep 19873 loss=0.123456789\nstep 19874 loss=0.123456789\nstep 19875 loss=0.123456789\nstep 19876 loss=0.123456789\nstep 19877 loss=0.123456789\nstep 19878 loss=0.123456789\nstep 19879 loss=0.123456789\nstep 19880 loss=0.123456789\nstep 19881 loss=0.123456789\nstep 19882 loss=0.123456789\nstep 19883 loss=0.123456789\nstep 19884 loss=0.123456789\nstep 19885 loss=0.123456789\nstep 19886 loss=0.123456789\nstep 19887 loss=0.123456789\nstep 19888 loss=0.123456789\nstep 19889 loss=0.123456789\nstep 19890 loss=0.123456789\nstep 19891 loss=0.123456789\nstep 19892 loss=0.123456789\nstep 19893 loss=0.123456789\nstep 19894 loss=0.123456789\nstep 19895 loss=0.123456789\nstep 19896 loss=0.123456789\nstep 19897 loss=0.123456789\nstep 19898 loss=0.123456789\nstep 19899 loss=0.123456789\nstep 19900 loss=0.123456789\nstep 19901 loss=0.123456789\nstep 19902 loss=0.123456789\nstep 19903 loss=0.123456789\nstep 19904 loss=0.123456789\nstep 19905 loss=0.123456789\nstep 19906 loss=0.123456789\nstep 19907 loss=0.123456789\nstep 19908 loss=0.123456789\nstep 19909 loss=0.123456789\nstep 19910 loss=0.123456789\nstep 19911 loss=0.123456789\nstep 19912 loss=0.123456789\nstep 19913 loss=0.123456789\nstep 19914 loss=0.123456789\nstep 19915 loss=0.123456789\nstep 19916 loss=0.123456789\nstep 19917 loss=0.123456789\nstep 19918 loss=0.123456789\nstep 19919 loss=0.123456789\nstep 19920 loss=0.123456789\nstep 19921 loss=0.123456789\nstep 19922 loss=0.123456789\nstep 19923 loss=0.123456789\nstep 19924 loss=0.123456789\nstep 19925 loss=0.123456789\nstep 19926 loss=0.123456789\nstep 19927 loss=0.123456789\nstep 19928 loss=0.123456789\nstep 19929 loss=0.123456789\nstep 19930 loss=0.123456789\nstep 19931 loss=0.123456789\nstep 19932 loss=0.123456789\nstep 19933 loss=0.123456789\nstep 19934 loss=0.123456789\nstep 19935 loss=0.123456789\nstep 19936 loss=0.123456789\nstep 19937 loss=0.123456789\nstep 19938 loss=0.123456789\nstep 19939 loss=0.123456789\nstep 19940 loss=0.123456789\nstep 19941 loss=0.123456789\nstep 19942 loss=0.123456789\nstep 19943 loss=0.123456789\nstep 19944 loss=0.123456789\nstep 19945 loss=0.123456789\nstep 19946 loss=0.123456789\nstep 19947 loss=0.123456789\nstep 19948 loss=0.123456789\nstep 19949 loss=0.123456789\nstep 19950 loss=0.123456789\nstep 19951 loss=0.123456789\nstep 19952 loss=0.123456789\nstep 19953 loss=0.123456789\nstep 19954 loss=0.123456789\nstep 19955 loss=0.123456789\nstep 19956 loss=0.123456789\nstep 19957 loss=0.123456789\nstep 19958 loss=0.123456789\nstep 19959 loss=0.123456789\nstep 19960 loss=0.123456789\nstep 19961 loss=0.123456789\nstep 19962 loss=0.123456789\nstep 19963 loss=0.123456789\nstep 19964 loss=0.123456789\nstep 19965 loss=0.123456789\nstep 19966 loss=0.123456789\nstep 19967 loss=0.123456789\nstep 19968 loss=0.123456789\nstep 19969 loss=0.123456789\nstep 19970 loss=0.123456789\nstep 19971 loss=0.123456789\nstep 19972 loss=0.123456789\nstep 19973 loss=0.123456789\nstep 19974 loss=0.123456789\nstep 19975 loss=0.123456789\nstep 19976 loss=0.123456789\nstep 19977 loss=0.123456789\nstep 19978 loss=0.123456789\nstep 19979 loss=0.123456789\nstep 19980 loss=0.123456789\nstep 19981 loss=0.123456789\nstep 19982 loss=0.123456789\nstep 19983 loss=0.123456789\nstep 19984 loss=0.123456789\nstep 19985 loss=0.123456789\nstep 19986 loss=0.123456789\nstep 19987 loss=0.123456789\nstep 19988 loss=0.123456789\nstep 19989 loss=0.123456789\nstep 19990 loss=0.123456789\nstep 19991 loss=0.123456789\nstep 19992 loss=0.123456789\nstep 19993 loss=0.123456789\nstep 19994 loss=0.123456789\nstep 19995 loss=0.123456789\nstep 19996 loss=0.123456789\nstep 19997 loss=0.123456789\nstep 19998 loss=0.123456789\nstep 19999 loss=0.123456789\n",
+        "stderr": "to stderr\n"
+      },
+      "truncated": {
+        "stdout": false,
+        "stderr": false
+      }
+    }
+  ],
+  "error_summary": "",
+  "metrics_raw": null,
+  "metrics_error": "metrics.json was not written",
+  "output_files": [],
+  "limits": {
+    "max_file_mb": 1024
+  },
+  "created_at": "2026-12-01T00:03:53.095830+00:00",
+  "started_at": "2026-12-01T00:03:53.095850+00:00",
+  "finished_at": "2026-12-01T00:03:53.182999+00:00"
+}

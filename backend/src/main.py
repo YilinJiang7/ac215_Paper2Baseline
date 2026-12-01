@@ -8,10 +8,12 @@ from typing import Any
 import requests
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
+from pydantic import BaseModel, Field
 
 from .code_agent import CodeAgent, zip_generated_run
 from .llm import LLMClient
 from .purpose_agent import PurposeMatchingAgent
+from .result_evaluator import ExecutionNotFinished, evaluate_execution
 from .skills import list_manifests
 
 logging.basicConfig(
@@ -29,6 +31,14 @@ PROCESSOR_URL = os.getenv("PAPER_PROCESSOR_URL", "http://paper-processor:8001")
 # MS3 Agent 1 makes one LLM call per paper unit, so a paper can take minutes.
 PROCESSOR_TIMEOUT = float(os.getenv("PAPER_PROCESSOR_TIMEOUT", "600"))
 RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+class EvaluationRequest(BaseModel):
+    run_id: str = Field(pattern=RUN_ID_PATTERN.pattern)
+    execution_id: str | None = Field(
+        default=None, pattern=RUN_ID_PATTERN.pattern,
+        description="An execution of the Code Runner; the newest one of the run when omitted.",
+    )
 
 
 @app.get("/health")
@@ -129,3 +139,22 @@ def download_generated(run_id: str) -> Response:
             "Content-Disposition": f'attachment; filename="generated_code_{run_id}.zip"'
         },
     )
+
+
+@app.post("/evaluations")
+def create_evaluation(request: EvaluationRequest) -> dict[str, Any]:
+    """Agent 4, evaluation step: judge one finished execution of a generated codebase.
+
+    Reads the Code Runner's result and the dataset card from the shared data
+    folder, so this service does not call the runner.
+    """
+    # A plain `def`: the model call blocks, and FastAPI runs sync endpoints in a worker thread.
+    try:
+        return evaluate_execution(request.run_id, request.execution_id)
+    except ExecutionNotFinished as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Unknown run or execution.") from exc
+    except Exception as exc:
+        logger.exception("Evaluation failed")
+        raise HTTPException(status_code=500, detail=f"Evaluation failed: {exc}") from exc

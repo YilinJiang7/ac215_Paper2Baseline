@@ -1,0 +1,89 @@
+{
+  "schema_version": "execution_v1",
+  "run_id": "text_clf",
+  "execution_id": "20261201T000341-faa639",
+  "status": "succeeded",
+  "message": "",
+  "code_sha256": "7fef6edaae00f596d4656c3d27783c70801a9340bc841c68b0a57fb7e23e2dee",
+  "code_revision": null,
+  "spec": {
+    "command": [
+      "python",
+      "main.py"
+    ],
+    "dependency_file": "pyproject.toml",
+    "metrics_path": "metrics.json",
+    "source": "fallback"
+  },
+  "dataset_id": "20261201T000340-3838bb",
+  "data_dir": "/app/fx/data/datasets/text_clf/20261201T000340-3838bb",
+  "phases": [
+    {
+      "name": "install",
+      "command": [
+        "/usr/local/bin/uv",
+        "pip",
+        "install",
+        "--python",
+        "/app/fx/work/text_clf-20261201T000341-faa639/venv/bin/python",
+        "-r",
+        "/app/fx/work/text_clf-20261201T000341-faa639/requirements.txt"
+      ],
+      "exit_code": 0,
+      "duration_s": 4.025,
+      "timed_out": false,
+      "timeout_s": 300,
+      "logs": {
+        "install": "install.log"
+      },
+      "tails": {
+        "install": "Using CPython 3.11.18 interpreter at: /app/m4/runner/.venv/bin/python\nCreating virtual environment at: /app/fx/work/text_clf-20261201T000341-faa639/venv\n[runner] installing: pandas scikit-learn\nUsing Python 3.11.18 environment at: /app/fx/work/text_clf-20261201T000341-faa639/venv\nResolved 10 packages in 805ms\nDownloading numpy (15.2MiB)\nDownloading scipy (31.5MiB)\nDownloading scikit-learn (8.6MiB)\nDownloading pandas (11.2MiB)\n Downloaded scikit-learn\n Downloaded pandas\n Downloaded numpy\n Downloaded scipy\nPrepared 10 packages in 2.80s\nInstalled 10 packages in 220ms\n + cloudpickle==3.1.3\n + joblib==1.6.0\n + narwhals==2.30.0\n + numpy==2.4.6\n + pandas==3.1.2\n + python-dateutil==4.0.0\n + scikit-learn==1.9.1\n + scipy==1.17.1\n + threadpoolctl==3.8.0\n + tzdata==2026.6\n"
+      },
+      "truncated": {
+        "install": false
+      }
+    },
+    {
+      "name": "run",
+      "command": [
+        "python",
+        "main.py"
+      ],
+      "exit_code": 0,
+      "duration_s": 3.676,
+      "timed_out": false,
+      "timeout_s": 600,
+      "logs": {
+        "stdout": "stdout.log",
+        "stderr": "stderr.log"
+      },
+      "tails": {
+        "stdout": "train rows=500 test rows=500 accuracy=0.900\n",
+        "stderr": ""
+      },
+      "truncated": {
+        "stdout": false,
+        "stderr": false
+      }
+    }
+  ],
+  "error_summary": "",
+  "metrics_raw": {
+    "accuracy": 0.9,
+    "n_test": 500
+  },
+  "metrics_error": "",
+  "output_files": [
+    {
+      "path": "metrics.json",
+      "bytes": 32,
+      "copied": true
+    }
+  ],
+  "limits": {
+    "max_file_mb": 1024
+  },
+  "created_at": "2026-12-01T00:03:41.279097+00:00",
+  "started_at": "2026-12-01T00:03:41.279134+00:00",
+  "finished_at": "2026-12-01T00:03:49.070783+00:00"
+}
