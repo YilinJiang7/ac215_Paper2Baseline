@@ -1,0 +1,13 @@
+Generated Python project contract:
+- Root main.py is the sole public experiment entry point. It routes experiment
+  commands, supports --help without running an experiment, and has its actual
+  arguments and required inputs documented in README.md.
+- Root pyproject.toml has a [project] table with name, version, requires-python,
+  and explicit PEP 508 runtime dependencies. A standard-library-only project
+  declares dependencies = []. Runtime dependencies cover every third-party
+  library used at runtime, with development dependencies kept separate.
+- README.md documents these commands from the project root:
+    uv sync --no-dev --no-install-project
+    uv run --no-sync python main.py
+  It explains the required experiment arguments. Installation skips the project
+  itself, so local imports work from the root entry point.

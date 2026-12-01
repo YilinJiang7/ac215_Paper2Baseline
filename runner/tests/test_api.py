@@ -82,3 +82,33 @@ def test_spec_in_request_overrides_entry(client, make_run):
     body = r.json()
     assert body["spec"]["source"] == "request"
     assert "custom" in body["phases"][-1]["tails"]["stdout"]
+
+
+def test_revised_run_can_use_its_parents_dataset(client, make_run, make_dataset, monkeypatch):
+    import json
+    from types import SimpleNamespace
+
+    from src import main
+
+    parent = make_run("ok_metrics")
+    child = make_run("with_metadata")
+    metadata_path = child / "_generation_metadata.json"
+    metadata = json.loads(metadata_path.read_text())
+    metadata["parent_run_id"] = parent.name
+    metadata_path.write_text(json.dumps(metadata))
+    dataset = make_dataset(parent.name, "ds1")
+    calls = []
+    monkeypatch.setattr(main, "_pool", SimpleNamespace(submit=lambda *a, **kw: calls.append(kw)))
+
+    response = client.post("/executions", json={
+        "run_id": child.name, "dataset_run_id": parent.name, "dataset_id": "ds1",
+    })
+    assert response.status_code == 202
+    assert calls[0]["data_dir"] == dataset
+
+    for owner in ("../" + parent.name, "unrelated"):
+        response = client.post("/executions", json={
+            "run_id": child.name, "dataset_run_id": owner, "dataset_id": "ds1",
+        })
+        assert response.status_code == 422
+    assert len(calls) == 1

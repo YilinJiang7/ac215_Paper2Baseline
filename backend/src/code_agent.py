@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import ast
 import io
 import json
 import logging
@@ -9,8 +8,10 @@ import uuid
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
+from .code_artifact import validate_artifact, validate_entry_command
 from .github_tool import search_repositories
 from .llm import LLMClient
 from .skills import discovery_view, get_manifest, load_resources
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 GENERATED_DIR = Path(os.getenv("DATA_ROOT", "/data")) / "generated"
 GENERATED_DIR.mkdir(parents=True, exist_ok=True)
 PROMPTS_DIR = Path(__file__).parent / "prompts" / "code"
+MAX_WRITER_REVISIONS = 2
 
 
 def _prompt(name: str) -> str:
@@ -46,6 +48,38 @@ def _files(result: dict[str, Any]) -> dict[str, str]:
         if any(parent.as_posix() in files for parent in Path(rel).parents if parent.as_posix() != "."):
             raise ValueError(f"Generated file/directory conflict: {rel}")
     return files
+
+
+def _writer_changes(result: dict[str, Any]) -> list[str]:
+    changes = result.get("changes")
+    if not isinstance(changes, list) or any(not isinstance(item, str) for item in changes):
+        raise ValueError("Writer revision must return changes as a list of strings")
+    return changes
+
+
+def _check_bundle(result: dict[str, Any]):
+    final_files = _files(result)
+    artifact, artifact_errors = validate_artifact(final_files)
+    entry_command = validate_entry_command(result.get("entry_command"))
+    if entry_command is None:
+        artifact_errors.append(
+            'entry_command must be an argument array starting with ["python", "main.py"]'
+        )
+    else:
+        artifact["run_command"].extend(entry_command[2:])
+    if not isinstance(result.get("metrics_expected"), bool):
+        artifact_errors.append("metrics_expected must be a boolean")
+    if "metrics.json" in final_files:
+        artifact_errors.append("metrics.json must be produced during evaluation, not bundled")
+    syntax_errors = []
+    for rel, content in final_files.items():
+        if rel.endswith(".py"):
+            try:
+                compile(content, rel, "exec")
+            except SyntaxError as exc:
+                syntax_errors.append({"path": rel, "line": exc.lineno, "message": exc.msg})
+
+    return final_files, artifact, entry_command, artifact_errors, syntax_errors
 
 
 def _github_candidates_from_paper(manifest: dict[str, Any]) -> list[dict[str, Any]]:
@@ -260,63 +294,185 @@ Only return resource names that are actually available for that paper.
             },
             ensure_ascii=False,
         )
-        draft = self.llm.json(_prompt("code_writer_v1"), user, temperature=0.2)
-        _files(draft)
-        # Reviewer selects resources independently using the actual draft.
-        review_selected = self.select_generation_resources(purpose, manifests, draft=draft)
-        review_user = json.dumps({"experiment_purpose": purpose, "draft": draft,
-                                  "paper_evidence": self._evidence(manifests, review_selected)}, ensure_ascii=False)
-        result = self.llm.json(_prompt("code_reviewer_v1"), review_user, temperature=0.1)
-        final_files = _files(result)
-        review = result.get("review")
-        if not isinstance(review, dict) or any(
-            not isinstance(review.get(key), list) or any(not isinstance(v, str) for v in review[key])
-            for key in ("changes", "unresolved")
-        ):
-            raise ValueError("Reviewer must return changes and unresolved lists")
-        syntax_errors = []
-        for rel, content in final_files.items():
-            if rel.endswith(".py"):
-                try:
-                    ast.parse(content, filename=rel)
-                except SyntaxError as exc:
-                    syntax_errors.append({"path": rel, "line": exc.lineno, "message": exc.msg})
+        artifact_prompt = _prompt("code_artifact_v2")
+        draft = self.llm.json(
+            _prompt("code_writer_v1") + "\n\n" + artifact_prompt, user, temperature=0.2
+        )
+        result = draft
+        changes = []
+        rounds = []
+        for revision in range(MAX_WRITER_REVISIONS + 1):
+            final_files, artifact, entry_command, artifact_errors, syntax_errors = _check_bundle(result)
+            review_selected = self.select_generation_resources(purpose, manifests, draft=result)
+            review_evidence = self._evidence(manifests, review_selected)
+            review_context = {
+                "experiment_purpose": purpose,
+                "draft": result,
+                "paper_evidence": review_evidence,
+            }
+            feedback = self.llm.json(
+                _prompt("code_reviewer_v2") + "\n\n" + artifact_prompt,
+                json.dumps(review_context, ensure_ascii=False),
+                temperature=0.1,
+            )
+            for key in ("issues", "blockers"):
+                findings = feedback.get(key)
+                if not isinstance(findings, list) or any(
+                    not isinstance(item, str) or not item.strip() for item in findings
+                ):
+                    raise ValueError("Reviewer must return issues and blockers as lists of strings")
 
+            rounds.append({
+                "revision": revision,
+                "issues": feedback["issues"],
+                "blockers": feedback["blockers"],
+                "selected_resources": review_selected,
+                "python_syntax_errors": syntax_errors,
+                "artifact_errors": artifact_errors,
+            })
+            if revision == MAX_WRITER_REVISIONS or not (
+                feedback["issues"] or syntax_errors or artifact_errors
+            ):
+                break
+
+            revision_context = {
+                "experiment_purpose": purpose,
+                "draft": result,
+                "paper_evidence": evidence,
+                "review_evidence": review_evidence,
+                "feedback": rounds[-1],
+            }
+            result = self.llm.json(
+                _prompt("code_writer_revision_v1") + "\n\n" + artifact_prompt,
+                json.dumps(revision_context, ensure_ascii=False),
+                temperature=0.2,
+            )
+            changes.extend(_writer_changes(result))
+
+        unresolved = feedback["issues"] + feedback["blockers"]
+        needs_attention = bool(unresolved or syntax_errors or artifact_errors)
+        review_record = {
+            "changes": changes,
+            "unresolved": unresolved,
+            "rounds": rounds,
+            "writer_revisions": revision,
+            "selected_resources": review_selected,
+            "python_syntax_errors": syntax_errors,
+            "artifact_errors": artifact_errors,
+            "code_executed": False,
+            "status": "needs_attention" if needs_attention else "reviewed",
+        }
+        return self._save_bundle(
+            purpose, [m["paper_id"] for m in manifests], selected, result,
+            final_files, artifact, entry_command, review_record,
+            writer_draft=draft,
+        )
+
+    def revise_after_execution(
+        self, original: dict[str, Any], dataset: dict[str, Any], execution: dict[str, Any],
+    ) -> dict[str, Any]:
+        source = GENERATED_DIR / original["run_id"]
+        purpose = original["experiment_purpose"]
+        paper_ids = original["paper_ids"]
+        selected = original["selected_resources"]
+        draft = {
+            "summary": original["summary"],
+            "assumptions": original["assumptions"],
+            "entry_command": original.get("entry_command"),
+            "metrics_expected": original.get("metrics_expected", False),
+            "files": [
+                {"path": path, "content": (source / path).read_text(encoding="utf-8")}
+                for path in original["files"]
+            ],
+        }
+        result = self.llm.json(
+            _prompt("code_writer_execution_revision_v1") + "\n\n" + _prompt("code_artifact_v2"),
+            json.dumps({
+                "experiment_purpose": purpose,
+                "draft": draft,
+                "paper_evidence": self._evidence([get_manifest(pid) for pid in paper_ids], selected),
+                "dataset_card": dataset,
+                "execution_result": execution,
+            }, ensure_ascii=False),
+            temperature=0.2,
+        )
+        files, artifact, entry_command, artifact_errors, syntax_errors = _check_bundle(result)
+        changes = _writer_changes(result)
+        if original["metrics_expected"] and result.get("metrics_expected") is not True:
+            artifact_errors.append("Writer repair must preserve the required metrics output")
+        if artifact_errors or syntax_errors:
+            raise ValueError(f"Writer repair failed static checks: {artifact_errors + syntax_errors}")
+        return self._save_bundle(
+            purpose, paper_ids, selected, result, files, artifact, entry_command,
+            {
+                "changes": changes,
+                "unresolved": [],
+                "rounds": [],
+                "writer_revisions": 1,
+                "selected_resources": {},
+                "python_syntax_errors": [],
+                "artifact_errors": [],
+                "code_executed": False,
+                "status": "static_checked",
+            },
+            lineage={
+                "experiment_id": original["experiment_id"],
+                "parent_run_id": original["run_id"],
+                "code_revision": original["code_revision"] + 1,
+                "feedback_execution_id": execution["execution_id"],
+            },
+        )
+
+    def _save_bundle(
+        self, purpose, paper_ids, selected, result, files, artifact, entry_command, review,
+        *, writer_draft=None, lineage=None,
+    ) -> dict[str, Any]:
         run_id = uuid.uuid4().hex[:12]
         out_dir = GENERATED_DIR / run_id
-        out_dir.mkdir(parents=True, exist_ok=True)
-
-        written = []
-        for rel, content in final_files.items():
-            path = out_dir / rel
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(content, encoding="utf-8")
-            written.append(rel)
-        (out_dir / "_writer_draft.json").write_text(json.dumps(draft, indent=2, ensure_ascii=False), encoding="utf-8")
-        review_record = {**review, "selected_resources": review_selected,
-                         "python_syntax_errors": syntax_errors, "code_executed": False,
-                         "status": "needs_attention" if review["unresolved"] or syntax_errors else "reviewed"}
-        (out_dir / "_review.json").write_text(json.dumps(review_record, indent=2, ensure_ascii=False), encoding="utf-8")
-
+        prompt_versions = {"artifact": "code_artifact_v2"}
+        if writer_draft is None:
+            prompt_versions["writer_revision"] = "code_writer_execution_revision_v1"
+        else:
+            prompt_versions.update(
+                writer="code_writer_v1", review_select="code_review_select_v1",
+                reviewer="code_reviewer_v2", writer_revision="code_writer_revision_v1",
+            )
         metadata = {
             "run_id": run_id,
+            "experiment_id": run_id,
+            "code_revision": 0,
+            **(lineage or {}),
             "created_at": datetime.now(timezone.utc).isoformat(),
             "provider": getattr(self.llm, "provider", "unknown"),
             "model": getattr(self.llm, "model", "unknown"),
             "experiment_purpose": purpose,
-            "paper_ids": [m["paper_id"] for m in manifests],
+            "paper_ids": paper_ids,
             "selected_resources": selected,
-            "review": review_record,
-            "prompt_versions": {"writer": "code_writer_v1", "review_select": "code_review_select_v1",
-                                "reviewer": "code_reviewer_v1"},
+            "review": review,
+            "prompt_versions": prompt_versions,
+            "artifact": artifact,
             "summary": result.get("summary", ""),
             "assumptions": result.get("assumptions", []),
-            "files": written,
+            "metrics_expected": result.get("metrics_expected", False),
+            "files": list(files),
         }
-        (out_dir / "_generation_metadata.json").write_text(
-            json.dumps(metadata, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        if entry_command is not None:
+            metadata["entry_command"] = entry_command
+
+        with TemporaryDirectory(prefix=f".{run_id}-", dir=GENERATED_DIR) as staging:
+            staging_dir = Path(staging)
+            bundle = staging_dir / run_id
+            bundle.mkdir()
+            for rel, content in files.items():
+                path = bundle / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding="utf-8")
+            audit = {"_review.json": review, "_generation_metadata.json": metadata}
+            if writer_draft is not None:
+                audit["_writer_draft.json"] = writer_draft
+            for name, record in audit.items():
+                (bundle / name).write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
+            bundle.rename(out_dir)
         return metadata
 
     def run(

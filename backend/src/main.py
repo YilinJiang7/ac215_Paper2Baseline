@@ -9,12 +9,14 @@ import requests
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from .code_agent import CodeAgent, zip_generated_run
 from .llm import LLMClient
 from .purpose_agent import PurposeMatchingAgent
 from .result_evaluator import ExecutionNotFinished, evaluate_execution
 from .skills import list_manifests
+from .validation import validate_generated
 
 logging.basicConfig(
     level=logging.INFO,
@@ -109,10 +111,16 @@ async def pipeline(
     code_result = None
     if selected_ids:
         try:
-            code_result = CodeAgent(llm).run(purpose, selected_ids)
+            agent = CodeAgent(llm)
+            code_result = agent.run(purpose, selected_ids)
         except Exception as exc:
             logger.exception("Code agent failed")
             raise HTTPException(status_code=500, detail=f"Code agent failed: {exc}") from exc
+
+        dataset_url = os.getenv("DATASET_AGENT_URL", "").rstrip("/")
+        runner_url = os.getenv("RUNNER_URL", "").rstrip("/")
+        if code_result.get("mode") == "generated_codebase" and dataset_url and runner_url:
+            await run_in_threadpool(validate_generated, agent, code_result, dataset_url, runner_url)
 
     return {
         "experiment_purpose": purpose,

@@ -75,7 +75,7 @@ if st.button("Generate baseline →", type="primary", disabled=not uploaded or n
                 f"{BACKEND_URL}/pipeline",
                 data={"purpose": purpose},
                 files=multipart,
-                timeout=600,
+                timeout=float(os.getenv("PIPELINE_TIMEOUT", "900")),
             )
             response.raise_for_status()
             result = response.json()
@@ -141,7 +141,7 @@ if result:
                     st.caption(repo.get("reason", ""))
         else:
             generated = code_result["generated"]
-            st.success("Generated a codebase and completed a review pass.")
+            st.success("Generated a codebase.")
             st.write(generated.get("summary", ""))
 
             if generated.get("assumptions"):
@@ -149,16 +149,42 @@ if result:
                 for x in generated["assumptions"]:
                     st.write(f"- {x}")
 
+            validation = code_result.get("validation")
+            if validation:
+                status = validation["status"]
+                if status == "succeeded":
+                    st.success("Agent 4 execution checks passed.")
+                else:
+                    st.warning(f"Agent 4 validation ended with {status}.")
+                if validation.get("message"):
+                    st.warning(validation["message"])
+                with st.expander("Agent 4 execution results"):
+                    for attempt in validation["attempts"]:
+                        execution = attempt["execution"]
+                        st.write(f"Run {execution['run_id']} · {attempt['outcome']}")
+                        if execution.get("metrics_raw") is not None:
+                            st.json(execution["metrics_raw"])
+                        if attempt["outcome"] == "invalid_metrics":
+                            st.warning(execution.get("metrics_error") or "Expected a non-empty metrics object.")
+                        if execution.get("error_summary"):
+                            st.warning(execution["error_summary"])
+                        elif execution.get("message"):
+                            st.write(execution["message"])
+
             review = generated.get("review")
             if review:
                 with st.expander("Code review", expanded=review.get("status") == "needs_attention"):
+                    if "writer_revisions" in review:
+                        st.caption(f"Writer revisions completed: {review['writer_revisions']}")
                     for change in review.get("changes", []):
                         st.write(f"- {change}")
                     for issue in review.get("unresolved", []):
                         st.warning(issue)
+                    for issue in review.get("artifact_errors", []):
+                        st.warning(issue)
                     for error in review.get("python_syntax_errors", []):
                         st.warning(f"{error['path']}:{error['line']}: {error['message']}")
-                    st.caption("Code was reviewed; the generated program has not been executed.")
+                    st.caption("Agent 3 performs static checks. Agent 4 results appear above when available.")
 
             st.write("**Generated files**")
             st.code("\n".join(generated.get("files", [])))

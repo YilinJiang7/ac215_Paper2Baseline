@@ -20,7 +20,7 @@ The services are separated by operational responsibility rather than by the numb
    - Agent 2 purpose matching
    - selective resource loading
    - GitHub Search API tool execution
-   - Agent 3 GitHub repository search, then writer → reviewer code generation when no suitable repository is found
+   - Agent 3 GitHub repository search, then Writer generation with Reviewer feedback and up to two Writer revisions when no suitable repository is found
 
 3. **frontend**
    - upload PDFs
@@ -51,25 +51,14 @@ Use resources:
 
 This is intentionally auditable: the pipeline returns `selected_resources` for each paper.
 
-## Future Agent 4
+## Agent 4 validation
 
-A later execution service can be added without changing the Paper Skill format:
+The backend sends generated bundles to the Dataset Agent and Runner when both
+service URLs are configured. The Runner evaluates the initial bundle on the
+prepared dataset. A repairable failure goes back to the Writer with the
+dataset card and execution result. The Runner then evaluates the revised
+bundle on the same dataset. Each code version has its own run ID, and the
+pipeline returns after at most two executions.
 
-```text
-Agent 3 codebase
-      |
-      v
-Execution sandbox
-      |
-      v
-metric extraction
-      |
-      v
-compare to references/results.md
-      |
-   match?
-   /   \
- yes   no
- |      |
-done   feedback -> Agent 3
-```
+See [Writer and reviewer](writer_reviewer.md) for the artifact and feedback
+contract.

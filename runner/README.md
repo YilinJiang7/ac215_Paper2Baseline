@@ -180,3 +180,8 @@ cd runner && uv sync && uv run pytest -q --cov=src
 ```
 
 63 tests. They run the fixture programs in `tests/fixtures/runs/` as real child processes (success, crash, hang, heavy output, no entry point, entry from metadata). Nothing is downloaded and no model is called. The tests that create a venv need `uv` on the PATH and are skipped without it.
+
+
+A repaired bundle can reuse its parent's dataset by sending `dataset_run_id`
+with `dataset_id` to `POST /executions`. The owner must match the current
+run or the `parent_run_id` in its generation metadata.

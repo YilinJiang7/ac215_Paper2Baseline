@@ -19,6 +19,7 @@ from . import store
 from .config import get_settings
 from .executor import execute
 from .result import Status
+from .spec import read_metadata
 
 logging.basicConfig(
     level=logging.INFO,
@@ -42,6 +43,7 @@ class ExecutionRequest(BaseModel):
     run_id: str
     spec: SpecIn | None = None
     dataset_id: str | None = Field(default=None, description="folder under DATA_ROOT/datasets/<run_id>/")
+    dataset_run_id: str | None = Field(default=None, description="parent run that owns the dataset")
     install_timeout: int | None = Field(default=None, gt=0)
     run_timeout: int | None = Field(default=None, gt=0)
     wait: bool = False
@@ -74,10 +76,21 @@ def start_execution(request: ExecutionRequest) -> JSONResponse:
     if not run_dir.is_dir():
         raise HTTPException(status_code=404, detail="Generated run not found.")
 
+    dataset_run_id = request.run_id
+    if request.dataset_run_id is not None:
+        _check_id(request.dataset_run_id, "dataset_run_id")
+        if request.dataset_id is None:
+            raise HTTPException(status_code=422, detail="dataset_run_id requires dataset_id.")
+        if request.dataset_run_id != request.run_id and (
+            read_metadata(run_dir).get("parent_run_id") != request.dataset_run_id
+        ):
+            raise HTTPException(status_code=422, detail="Dataset must belong to this run or its parent.")
+        dataset_run_id = request.dataset_run_id
+
     data_dir = None
     if request.dataset_id is not None:
         _check_id(request.dataset_id, "dataset_id")
-        data_dir = settings.datasets_dir / request.run_id / request.dataset_id
+        data_dir = settings.datasets_dir / dataset_run_id / request.dataset_id
         if not data_dir.is_dir():
             raise HTTPException(status_code=404, detail="Dataset not found.")
 

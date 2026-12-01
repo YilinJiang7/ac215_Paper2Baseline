@@ -24,6 +24,8 @@ services:
       - .env
     environment:
       PAPER_PROCESSOR_URL: http://paper-processor:8001
+      DATASET_AGENT_URL: http://dataset-agent:8003
+      RUNNER_URL: http://runner:8002
       # Agents 2 and 3 call Gemini on Vertex AI with the same credentials as Agent 1.
       GOOGLE_CLOUD_PROJECT: paper2baseline
       GOOGLE_APPLICATION_CREDENTIALS: /secrets/adc.json
@@ -32,8 +34,28 @@ services:
       - ${HOME}/.config/gcloud/application_default_credentials.json:/secrets/adc.json:ro
     depends_on:
       - paper-processor
+      - dataset-agent
+      - runner
     ports:
       - "8000:8000"
+
+  dataset-agent:
+    build:
+      context: ./dataset_agent
+    env_file:
+      - .env
+    environment:
+      GOOGLE_CLOUD_PROJECT: paper2baseline
+      GOOGLE_APPLICATION_CREDENTIALS: /secrets/adc.json
+    volumes:
+      - shared-data:/data
+      - ${HOME}/.config/gcloud/application_default_credentials.json:/secrets/adc.json:ro
+
+  runner:
+    build:
+      context: ./runner
+    volumes:
+      - shared-data:/data
 
   frontend:
     build:
@@ -42,6 +64,7 @@ services:
       - .env
     environment:
       BACKEND_URL: http://agent-backend:8000
+      PIPELINE_TIMEOUT: "3600"
     depends_on:
       - agent-backend
     ports:
