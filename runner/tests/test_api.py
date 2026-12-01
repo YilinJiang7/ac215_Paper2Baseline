@@ -127,3 +127,26 @@ def test_revised_run_can_use_its_parents_dataset(client, make_run, make_dataset,
         })
         assert response.status_code == 422
     assert len(calls) == 1
+
+
+def test_later_revision_can_use_the_datasets_of_its_experiment(client, make_run, make_dataset, monkeypatch):
+    """After two repairs the parent is the first repair, but the dataset is still with the first run."""
+    import json
+    from types import SimpleNamespace
+
+    from src import main
+
+    first = make_run("ok_metrics")
+    second_repair = make_run("with_metadata")
+    metadata_path = second_repair / "_generation_metadata.json"
+    metadata = json.loads(metadata_path.read_text())
+    metadata.update(parent_run_id="first_repair", experiment_id=first.name)
+    metadata_path.write_text(json.dumps(metadata))
+    dataset = make_dataset(first.name, "ds1")
+    calls = []
+    monkeypatch.setattr(main, "_pool", SimpleNamespace(submit=lambda *a, **kw: calls.append(kw)))
+
+    body = {"run_id": second_repair.name, "dataset_run_id": first.name, "dataset_id": "ds1"}
+    assert client.post("/executions", json=body).status_code == 202
+    assert calls[0]["data_dir"] == dataset
+    assert client.post("/executions", json={**body, "dataset_run_id": "unrelated"}).status_code == 422

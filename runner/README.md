@@ -53,6 +53,7 @@ DATA_ROOT/executions/<run_id>/<execution_id>/
   install.log    venv creation and dependency install
   stdout.log     stderr.log
   outputs/       metrics file and other small files the program created
+  dataset_card.json   copy of the card of the dataset that was used, if any
 ```
 
 `status` is one of:
@@ -179,9 +180,10 @@ The image has numpy, pandas, scikit-learn, scipy, matplotlib, tqdm and CPU-only 
 cd runner && uv sync && uv run pytest -q --cov=src
 ```
 
-63 tests. They run the fixture programs in `tests/fixtures/runs/` as real child processes (success, crash, hang, heavy output, no entry point, entry from metadata). Nothing is downloaded and no model is called. The tests that create a venv need `uv` on the PATH and are skipped without it.
+66 tests. They run the fixture programs in `tests/fixtures/runs/` as real child processes (success, crash, hang, heavy output, no entry point, entry from metadata). Nothing is downloaded and no model is called. The tests that create a venv need `uv` on the PATH and are skipped without it.
 
+## Revised runs and their dataset
 
-A repaired bundle can reuse its parent's dataset by sending `dataset_run_id`
-with `dataset_id` to `POST /executions`. The owner must match the current
-run or the `parent_run_id` in its generation metadata.
+A revised codebase has a new `run_id`, and the dataset stays under the first run of the experiment. To reuse it, send `dataset_run_id` together with `dataset_id` to `POST /executions`. The owner must be the run itself, or the `parent_run_id` or `experiment_id` in the run's generation metadata.
+
+The dataset card that was used is copied to `dataset_card.json` in the execution folder, so the result, the logs and the description of the data are in one place, whichever run owns the dataset.

@@ -24,6 +24,7 @@ logger = logging.getLogger("runner")
 RESERVED_PREFIXES = ("_generation_", "_writer_", "_review_")
 RESERVED_NAMES = {"_review.json"}
 DATA_SUBDIR = "data"
+CARD_FILE = "dataset_card.json"
 SKIP_OUTPUT_PARTS = {DATA_SUBDIR, "__pycache__"}
 ERROR_SUMMARY_CHARS = 2000
 
@@ -54,11 +55,17 @@ def copy_code(run_dir: Path, code_dir: Path) -> tuple[set[str], str]:
     return copied, digest.hexdigest()
 
 
-def copy_data(data_dir: Path, code_dir: Path) -> str:
-    """Copy a prepared dataset into <workdir>/data and return its id."""
+def copy_data(data_dir: Path, code_dir: Path, exec_dir: Path) -> str:
+    """Copy a prepared dataset into <workdir>/data and return its id.
+
+    The dataset card is also copied next to the result, so one execution folder says
+    which data was used even when the dataset belongs to an earlier run.
+    """
     shutil.copytree(data_dir, code_dir / DATA_SUBDIR, dirs_exist_ok=True)
     try:
-        card = json.loads((data_dir / "dataset_card.json").read_text(encoding="utf-8"))
+        text = (data_dir / CARD_FILE).read_text(encoding="utf-8")
+        card = json.loads(text)
+        (exec_dir / CARD_FILE).write_text(text, encoding="utf-8")
         return str(card.get("dataset_id") or data_dir.name)
     except (OSError, ValueError, AttributeError):
         return data_dir.name
@@ -263,7 +270,7 @@ def _run(result: ExecutionResult, run_dir: Path, exec_dir: Path, workdir: Path, 
     if data_dir is not None:
         if not data_dir.is_dir():
             return step(Status.invalid_spec, f"data_dir not found: {data_dir}")
-        result.dataset_id, result.data_dir = copy_data(data_dir, code_dir), str(data_dir)
+        result.dataset_id, result.data_dir = copy_data(data_dir, code_dir, exec_dir), str(data_dir)
 
     give_to(settings.sandbox_user, workdir)
 

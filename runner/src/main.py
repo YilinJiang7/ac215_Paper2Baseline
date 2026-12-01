@@ -81,10 +81,12 @@ def start_execution(request: ExecutionRequest) -> JSONResponse:
         _check_id(request.dataset_run_id, "dataset_run_id")
         if request.dataset_id is None:
             raise HTTPException(status_code=422, detail="dataset_run_id requires dataset_id.")
-        if request.dataset_run_id != request.run_id and (
-            read_metadata(run_dir).get("parent_run_id") != request.dataset_run_id
-        ):
-            raise HTTPException(status_code=422, detail="Dataset must belong to this run or its parent.")
+        # A revised run has a new run_id; its dataset stays with the first run of the experiment.
+        metadata = read_metadata(run_dir)
+        owners = {request.run_id, metadata.get("parent_run_id"), metadata.get("experiment_id")}
+        if request.dataset_run_id not in owners:
+            raise HTTPException(status_code=422,
+                                detail="Dataset must belong to this run, its parent or its experiment.")
         dataset_run_id = request.dataset_run_id
 
     data_dir = None
