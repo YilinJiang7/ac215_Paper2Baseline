@@ -29,7 +29,7 @@ does not call the runner or the dataset agent over HTTP.
 |---|---|---|
 | `executions/<run_id>/<execution_id>/result.json` (`execution_v1`) | Code Runner | `status`, `message`, `error_summary`, `metrics_raw`, `metrics_error`, `spec.metrics_path`, `dataset_id`, `code_sha256`, `code_revision`, the `run` phase's `command`, `duration_s`, `tails.stdout` |
 | `executions/<run_id>/<execution_id>/dataset_card.json` (`dataset_card_v1`) | Dataset Agent, copied by the Code Runner | `mode`, `source`, `notes`, `requirement.task`, per file `path`, `format`, `split`, `rows`, `columns`, `label_stats` |
-| `generated/<run_id>/_generation_metadata.json` | Agent 3 | `experiment_purpose`, `paper_ids` |
+| `generated/<run_id>/_generation_metadata.json` | Agent 3 | `experiment_purpose`, `paper_ids`, `metrics_expected` |
 | `skills/<paper_id>/references/results.json`, `experiments.json` | Agent 1 | unit `path`, `summary`, facts with `text` and `quote` |
 
 The card is read from the execution folder because a revised codebase gets a new
@@ -59,7 +59,9 @@ report then has `dataset: null`, `comparability: "unknown"` or no `paper_reporte
 
 2. **Are there metrics?** `metrics_raw` is flattened to `name -> number` (nested objects
    become dotted names). No numeric value, or a value that is NaN, infinite or null,
-   gives `suspicious` without a model call.
+   gives `suspicious` without a model call. One exception: when Agent 3 declared
+   `metrics_expected: false` for the codebase (it does not evaluate anything), a clean
+   exit without metrics is `ok`.
 
 3. **Can the numbers be compared with the paper?** From the dataset card's `mode`:
 
@@ -102,6 +104,7 @@ Checks on the model's answer:
 | `suggestions` | what Agent 3 should check or change |
 | `error_summary` | the runner's last traceback, passed on unchanged |
 | `metrics`, `invalid_metrics` | usable numbers; names of values that are not finite |
+| `metrics_expected` | what Agent 3 declared for this codebase (`true`, `false`, or `null` when not declared) |
 | `comparability`, `baseline` | see step 3 |
 | `paper_reported` | per fact: `fact_id`, `metric`, `value`, `paper_id`, `resource`, `section`, `text`, `quote` |
 | `dataset` | `dataset_id`, `mode`, `source`, `task`, `files` (path, format, split, rows, columns), `notes` |
@@ -137,6 +140,30 @@ A real report for the runner's `crash` fixture (rules only, no model call):
   "prompt_version": null
 }
 ```
+
+## Calling it from the backend
+
+The pipeline code runs in the same service, so it calls the function directly:
+
+```python
+from .result_evaluator import evaluate_execution
+
+report = evaluate_execution(run_id, execution_id, llm=llm)
+if report["needs_repair"]:
+    ...  # give the report to the Writer: reason, suggestions, error_summary, dataset["files"]
+```
+
+- Call it after the runner has returned the finished result (`wait: true`); the function
+  reads `result.json` from disk.
+- `execution_id` may be omitted; the newest execution of the run is then used.
+- `llm` is optional. Passing the pipeline's `LLMClient` avoids creating a second client.
+  The model is called only for a run that succeeded with metrics.
+- It raises `FileNotFoundError` (unknown run or execution), `ExecutionNotFinished`
+  (no result yet) and `ValueError` (unsafe id); a failed model call raises whatever
+  the client raises. A caller that must not stop on these should catch `Exception`
+  and fall back to the runner's status.
+- A revised codebase has its own `run_id`: evaluate each execution under the `run_id`
+  it ran with.
 
 ## API
 
@@ -175,7 +202,7 @@ Evaluation run=text_clf execution=20261201T000341-faa639 status=succeeded verdic
 cd backend && uv sync && uv run pytest -q tests/test_result_evaluator.py
 ```
 
-26 tests, no model call. The execution results and the dataset card in
+29 tests, no model call. The execution results and the dataset card in
 [backend/tests/fixtures/agent4/](../backend/tests/fixtures/agent4/) are real output of
 the Code Runner and the Dataset Agent; the README in that folder lists the commands
 that produced them.

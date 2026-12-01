@@ -13,7 +13,8 @@ should revise the code (`needs_repair`) and what to change (`suggestions`).
 
 Order of checks:
 1. Rules, no model call: an execution that did not succeed, or that wrote no
-   usable metrics, is decided from the runner's record alone.
+   usable metrics, is decided from the runner's record alone. A codebase whose
+   generation metadata says `metrics_expected: false` may finish without metrics.
 2. Rules: how far the metrics can be compared with the paper follows from the
    dataset card's `mode`; a trivial baseline is computed from its label counts.
 3. One model call, only for a run that succeeded with metrics: are the numbers
@@ -336,6 +337,7 @@ def evaluate_execution(run_id: str, execution_id: str | None = None,
         "error_summary": result.get("error_summary", ""),
         "metrics": {},
         "invalid_metrics": [],
+        "metrics_expected": metadata.get("metrics_expected"),
         "comparability": comparability(card),
         "baseline": trivial_baseline(card),
         "paper_reported": [],
@@ -367,6 +369,14 @@ def evaluate_execution(run_id: str, execution_id: str | None = None,
                 reason=f"These metrics are not finite numbers: {', '.join(invalid)}.",
                 suggestions=[("Find where the value becomes NaN or infinite: learning rate, loss terms, "
                               "division by zero or an empty data split.")],
+            )
+        elif not metrics and metadata.get("metrics_expected") is False:
+            # Agent 3 declared that this codebase does not evaluate anything (for
+            # example a utility), so a clean exit without metrics is the expected outcome.
+            report.update(
+                verdict="ok",
+                reason="The program finished. Its metadata says metrics_expected is false, "
+                       "so no metrics file is required.",
             )
         elif not metrics:
             detail = result.get("metrics_error") or "no numeric values in the metrics file"

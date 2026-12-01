@@ -41,7 +41,7 @@ Milestone 4 adds Agent 4 in three steps: a dataset agent, a sandboxed code runne
 | Execution           | None                                            | Code runner ([runner/](runner/)): a container without credentials that installs the dependencies, runs the code with a timeout and records status, logs and metrics                          |
 | Evaluation of a run | None                                            | Evaluation step in the backend ([backend/src/result_evaluator.py](backend/src/result_evaluator.py)): a verdict, whether the numbers can be compared with the paper, and feedback for Agent 3 |
 | API                 | Four backend endpoints, two processor endpoints | Adds `POST /evaluations` on the backend; the runner and the dataset agent have their own APIs (section 8)                                                                                    |
-| Backend tests       | 30                                              | 85, covering Agent 3 revisions, the Agent 3/4 handoff and the evaluation step (section 9)                                                                                                    |
+| Backend tests       | 30                                              | 88, covering Agent 3 revisions, the Agent 3/4 handoff and the evaluation step (section 9)                                                                                                    |
 
 ## 2. System overview
 
@@ -213,7 +213,7 @@ The verdict is reached in four steps. The first three are plain code.
    | `error`          | `inconclusive` | none, because the runner broke and not the code                                       |
    | `succeeded`      | go to step 2   |                                                                                       |
 
-2. **Are there metrics?** The program's `metrics.json` is flattened to name → number. If it holds no number, or a value is NaN, infinite or null, the verdict is `suspicious`.
+2. **Are there metrics?** The program's `metrics.json` is flattened to name → number. If it holds no number, or a value is NaN, infinite or null, the verdict is `suspicious`. A codebase that Agent 3 declared as not producing metrics (`metrics_expected: false`) may finish without them and is `ok`.
 
 3. **Can the numbers be compared with the paper?** This follows from the dataset card and is never left to the model: a sample of the paper's own dataset gives `same_dataset_subset`, another real dataset for the same task gives `substitute_dataset`, generated data gives `not_comparable`. From the card's label counts the code also computes what a predictor that ignores its input would score (the share of the largest class), as a floor for the metrics.
 
@@ -464,7 +464,7 @@ The evaluation tests use real output of the two other Agent 4 services as input.
 Run the suites from the repository root; each component has its own environment:
 
 ```bash
-(cd backend         && uv sync && uv run pytest -q)    # 85 tests
+(cd backend         && uv sync && uv run pytest -q)    # 88 tests
 (cd paper_processor && uv sync && uv run pytest -q)
 (cd agent1          && uv sync && uv run pytest -q)
 (cd finetune        && uv sync && uv run pytest -q)
@@ -478,7 +478,7 @@ Coverage of the backend, with the lines that no test reaches:
 cd backend && uv run --with pytest-cov pytest -q --cov=src --cov-report=term-missing
 ```
 
-On this branch that reports 91% of `backend/src` (821 statements), and 98% of `result_evaluator.py`. The lowest files are `github_tool.py` (47%) and `llm.py` (52%): the calls to GitHub and to the model providers are the parts that the fakes replace.
+On this branch that reports 91% of `backend/src` (823 statements), and 98% of `result_evaluator.py`. The lowest files are `github_tool.py` (47%) and `llm.py` (52%): the calls to GitHub and to the model providers are the parts that the fakes replace.
 
 | Suite                                                                              | Covers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

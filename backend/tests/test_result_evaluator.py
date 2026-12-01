@@ -116,6 +116,25 @@ def test_success_without_metrics_is_suspicious(data_root):
     assert llm.calls == []
 
 
+@pytest.mark.parametrize("declared, verdict", [(False, "ok"), (True, "suspicious"), (None, "suspicious")])
+def test_missing_metrics_are_fine_only_when_agent3_declared_none(data_root, declared, verdict):
+    """Agent 3 writes metrics_expected into the generation metadata of every codebase."""
+    from src.result_evaluator import evaluate_execution
+
+    result = place_execution(data_root, fixture("result_no_metrics"))
+    run_dir = data_root / "generated" / result["run_id"]
+    run_dir.mkdir(parents=True)
+    metadata = {} if declared is None else {"metrics_expected": declared}
+    (run_dir / "_generation_metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
+    llm = FakeLLM()
+    report = evaluate_execution(result["run_id"], llm=llm)
+
+    assert report["verdict"] == verdict
+    assert report["needs_repair"] is (verdict == "suspicious")
+    assert report["metrics_expected"] is declared
+    assert report["evaluated_by"] == "rules" and llm.calls == []
+
+
 def test_nan_metric_is_suspicious(data_root):
     from src.result_evaluator import evaluate_execution
 
