@@ -74,6 +74,21 @@ def test_async_start_then_poll_status_and_logs(client, make_run):
     assert client.get(f"{url}/logs", params={"stream": "other"}).status_code == 422
 
 
+def test_logs_are_finished_once_the_result_exists(client, data_root):
+    """result.json is written before the last status.json; both endpoints must agree in between."""
+    import json
+
+    from src import store
+    from src.result import Status
+
+    exec_dir = store.execution_dir(data_root / "executions", "r1", "e1")
+    store.write_status(exec_dir, "r1", "e1", Status.running)
+    assert client.get("/executions/r1/e1/logs").json()["finished"] is False
+    (exec_dir / "result.json").write_text(json.dumps({"status": "failed"}))
+    assert client.get("/executions/r1/e1").json()["status"] == "failed"
+    assert client.get("/executions/r1/e1/logs").json()["finished"] is True
+
+
 @needs_uv
 def test_spec_in_request_overrides_entry(client, make_run):
     make_run("ok_metrics")
