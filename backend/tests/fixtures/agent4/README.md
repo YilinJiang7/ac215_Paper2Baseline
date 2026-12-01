@@ -14,5 +14,9 @@ so the evaluator is tested against the formats those services actually write
 | `result_invalid_spec.json` | `runner` on `tests/fixtures/runs/no_entry` |
 | `result_install_failed.json` | `runner` on a copy of `ok_metrics` whose `pyproject.toml` requires a package that does not exist |
 
+Since commit `cca62b2` the runner also copies the dataset card into the execution
+folder (`executions/<run_id>/<execution_id>/dataset_card.json`). The tests place the
+card there the same way.
+
 If the runner's `result.json` or the dataset card changes shape, regenerate these
 files with the same commands and rerun `uv run pytest -q tests/test_result_evaluator.py`.

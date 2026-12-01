@@ -9,10 +9,10 @@ compared with the paper, and should Agent 3 revise the code.
 ```text
 Agent 3            generated/<run_id>/                     code + _generation_metadata.json
 Dataset Agent      datasets/<run_id>/<dataset_id>/         data + dataset_card.json
-Code Runner        executions/<run_id>/<execution_id>/     result.json, logs
+Code Runner        executions/<run_id>/<execution_id>/     result.json, logs, copy of dataset_card.json
 Evaluation         evaluations/<run_id>/<execution_id>.json
                      verdict ok            -> done
-                     needs_repair = true   -> Agent 3 revises the code (same run_id), run again
+                     needs_repair = true   -> Agent 3 revises the code (new run_id), run again
 ```
 
 Code: [backend/src/result_evaluator.py](../backend/src/result_evaluator.py), prompt
@@ -28,9 +28,15 @@ does not call the runner or the dataset agent over HTTP.
 | File | Written by | Fields used |
 |---|---|---|
 | `executions/<run_id>/<execution_id>/result.json` (`execution_v1`) | Code Runner | `status`, `message`, `error_summary`, `metrics_raw`, `metrics_error`, `spec.metrics_path`, `dataset_id`, `code_sha256`, `code_revision`, the `run` phase's `command`, `duration_s`, `tails.stdout` |
-| `datasets/<run_id>/<dataset_id>/dataset_card.json` (`dataset_card_v1`) | Dataset Agent | `mode`, `source`, `notes`, `requirement.task`, per file `path`, `format`, `split`, `rows`, `columns`, `label_stats` |
+| `executions/<run_id>/<execution_id>/dataset_card.json` (`dataset_card_v1`) | Dataset Agent, copied by the Code Runner | `mode`, `source`, `notes`, `requirement.task`, per file `path`, `format`, `split`, `rows`, `columns`, `label_stats` |
 | `generated/<run_id>/_generation_metadata.json` | Agent 3 | `experiment_purpose`, `paper_ids` |
 | `skills/<paper_id>/references/results.json`, `experiments.json` | Agent 1 | unit `path`, `summary`, facts with `text` and `quote` |
+
+The card is read from the execution folder because a revised codebase gets a new
+`run_id` while its dataset stays under the first run of the experiment, so
+`datasets/<run_id>/` of a revision is empty. The runner copies the card it used into
+every execution folder. For an execution written before the runner did this, the
+evaluation falls back to `datasets/<run_id>/<dataset_id>/dataset_card.json`.
 
 A missing dataset card, metadata file or Paper Skill does not stop the evaluation; the
 report then has `dataset: null`, `comparability: "unknown"` or no `paper_reported`.
@@ -169,7 +175,7 @@ Evaluation run=text_clf execution=20261201T000341-faa639 status=succeeded verdic
 cd backend && uv sync && uv run pytest -q tests/test_result_evaluator.py
 ```
 
-24 tests, no model call. The execution results and the dataset card in
+26 tests, no model call. The execution results and the dataset card in
 [backend/tests/fixtures/agent4/](../backend/tests/fixtures/agent4/) are real output of
 the Code Runner and the Dataset Agent; the README in that folder lists the commands
 that produced them.

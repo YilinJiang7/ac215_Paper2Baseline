@@ -30,13 +30,16 @@ def place_execution(data_root: Path, result: dict) -> dict:
     return result
 
 
+def place_card(data_root: Path, result: dict, card: dict) -> None:
+    """Copy a dataset card into the execution folder, as the runner does."""
+    exec_dir = data_root / "executions" / result["run_id"] / result["execution_id"]
+    (exec_dir / "dataset_card.json").write_text(json.dumps(card), encoding="utf-8")
+
+
 def place_succeeded_run(data_root: Path, mode: str = "synthetic") -> dict:
     """The succeeded text-classification run with its dataset card, metadata and Paper Skill."""
     result = place_execution(data_root, fixture("result_succeeded"))
-    card = {**fixture("dataset_card_synthetic"), "mode": mode}
-    card_dir = data_root / "datasets" / card["run_id"] / card["dataset_id"]
-    card_dir.mkdir(parents=True)
-    (card_dir / "dataset_card.json").write_text(json.dumps(card), encoding="utf-8")
+    place_card(data_root, result, {**fixture("dataset_card_synthetic"), "mode": mode})
 
     run_dir = data_root / "generated" / result["run_id"]
     run_dir.mkdir(parents=True)
@@ -81,6 +84,7 @@ def test_failed_run_tells_agent3_the_real_data_files(data_root):
     crashed = {**succeeded, "execution_id": "20270101T000000-aaaaaa", "status": "failed",
                "metrics_raw": None, "error_summary": "KeyError: 'sentence'"}
     place_execution(data_root, crashed)
+    place_card(data_root, crashed, fixture("dataset_card_synthetic"))
     report = evaluate_execution(crashed["run_id"], crashed["execution_id"], llm=FakeLLM())
 
     assert report["dataset"]["files"][0] == {"path": "train.csv", "format": "csv", "split": "train",
@@ -321,3 +325,35 @@ def test_post_evaluations_error_codes(client, data_root, monkeypatch):
     result = place_execution(data_root, fixture("result_succeeded"))
     r = client.post("/evaluations", json={"run_id": result["run_id"]})
     assert r.status_code == 500 and "Evaluation failed" in r.json()["detail"]
+
+
+# ------------------------------------------------------------------ dataset card of a revised run
+def test_revised_run_reads_the_card_from_its_execution_folder(data_root):
+    """A revision has a new run_id; its dataset stays under the first run of the experiment."""
+    from src.result_evaluator import evaluate_execution
+
+    card = fixture("dataset_card_synthetic")  # belongs to the first run, "text_clf"
+    revised = place_execution(data_root, {**fixture("result_failed"), "run_id": "revised1",
+                                          "dataset_id": card["dataset_id"]})
+    place_card(data_root, revised, card)
+    report = evaluate_execution("revised1", llm=FakeLLM())
+
+    assert not (data_root / "datasets" / "revised1").exists()
+    assert report["dataset"]["dataset_id"] == card["dataset_id"]
+    assert report["comparability"] == "not_comparable"
+    assert report["baseline"]["majority_accuracy"] == 0.506
+    assert "train.csv with columns ['text', 'label']" in report["suggestions"][-1]
+
+
+def test_card_falls_back_to_the_dataset_folder_for_older_executions(data_root):
+    """Executions from before the runner copied the card still find it under datasets/."""
+    from src.result_evaluator import load_dataset_card
+
+    card = fixture("dataset_card_synthetic")
+    card_dir = data_root / "datasets" / card["run_id"] / card["dataset_id"]
+    card_dir.mkdir(parents=True)
+    (card_dir / "dataset_card.json").write_text(json.dumps(card), encoding="utf-8")
+
+    assert load_dataset_card(card["run_id"], "20270101T000000-aaaaaa", card["dataset_id"]) == card
+    assert load_dataset_card(card["run_id"], "20270101T000000-aaaaaa", None) is None
+    assert load_dataset_card(card["run_id"], "20270101T000000-aaaaaa", "../x") is None
