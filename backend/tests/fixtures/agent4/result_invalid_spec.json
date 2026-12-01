@@ -1,0 +1,21 @@
+{
+  "schema_version": "execution_v1",
+  "run_id": "no_entry",
+  "execution_id": "20261201T000352-8dcb53",
+  "status": "invalid_spec",
+  "message": "no entry command: none in the request, no 'entry_command' in _generation_metadata.json, and none of main.py, run.py, train.py at the run folder root",
+  "code_sha256": null,
+  "code_revision": null,
+  "spec": null,
+  "dataset_id": null,
+  "data_dir": null,
+  "phases": [],
+  "error_summary": "",
+  "metrics_raw": null,
+  "metrics_error": "",
+  "output_files": [],
+  "limits": {},
+  "created_at": "2026-12-01T00:03:52.866537+00:00",
+  "started_at": "2026-12-01T00:03:52.866578+00:00",
+  "finished_at": "2026-12-01T00:03:52.866911+00:00"
+}
