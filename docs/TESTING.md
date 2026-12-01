@@ -1,0 +1,177 @@
+# Testing
+
+This document describes how Paper2Baseline is tested: which tools are used, which kinds of tests exist, how to run them locally and how the same checks run in continuous integration (CI). Every command below runs from the repository root unless it starts with `cd`.
+
+## 1. Principles
+
+- **No test calls a model or a cloud service.** LLM answers, the GitHub API and Vertex AI are replaced by fakes, so the suites are free, offline and give the same result every time. No credentials are needed, locally or in CI.
+- **We test our own code around the model:** what goes into a prompt, and what happens when an answer is wrong, incomplete or unsafe.
+- **Every component has its own environment.** Each folder has a `pyproject.toml`, a committed `uv.lock` and a `tests/` folder, and is tested on its own.
+- **Cheap checks run first.** CI runs lint, then tests, then image builds and smoke tests, and stops early when an earlier step fails.
+
+## 2. Tools
+
+| Tool | Used for |
+|---|---|
+| [pytest](https://docs.pytest.org/) | Test runner for every component |
+| `pytest-cov` (coverage.py) | Coverage measurement and the coverage gate |
+| FastAPI `TestClient` (on `httpx`) | HTTP-level tests of the APIs without starting a server |
+| pytest `monkeypatch`, `tmp_path` and fixtures | Replacing the model, GitHub and the data folder; one temporary `DATA_ROOT` per test |
+| [ruff](https://docs.astral.sh/ruff/) | Lint (configuration in [`ruff.toml`](../ruff.toml)) |
+| [uv](https://docs.astral.sh/uv/) | Creates each component's environment from `uv.lock` |
+| Docker | Builds the service images and runs them for the smoke test |
+| GitHub Actions | Runs all of the above on every push and pull request ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) |
+
+## 3. Kinds of tests
+
+| Level | What it checks | Where |
+|---|---|---|
+| Unit | One function or one guard on its own: resource names the model made up are dropped, an invalid decision falls back, unsafe file paths are rejected, metrics are flattened | `backend/tests/test_purpose_agent.py`, `test_code_agent.py`, `test_llm.py`; `agent1/tests/`; `finetune/tests/`; `runner/tests/test_spec.py` and others |
+| Integration | A request through the HTTP API with the code behind it running against files on disk: status codes, the ZIP download, the evaluation endpoint | `backend/tests/test_api.py`, `test_result_evaluator.py`; `paper_processor/tests/`; `runner/tests/test_api.py`; `dataset_agent/tests/test_api.py` |
+| Smoke | Each service image starts and answers its health endpoint | CI job "Build and smoke test" (section 6) |
+
+Some tests deliberately run real code instead of fakes: the runner tests start real child processes for small hand-written programs (they need `uv` installed and are skipped otherwise), and the Agent 4 evaluation tests use real `result.json` files written by the runner (see `backend/tests/fixtures/agent4/README.md`).
+
+Not covered yet (see section 8): browser end-to-end tests, frontend tests, and tests of the services running together under Docker Compose.
+
+## 4. Test suites
+
+Counts and coverage are from a run of the suites on Python 3.11 and change as code is added.
+
+| Component | Tests | Coverage | Gate | What the tests cover |
+|---|---:|---:|---:|---|
+| `backend/` | 54 | 90% | 50% | `/pipeline` status codes and flow, ZIP download and path traversal, Agent 2 guards, Agent 3 writer and reviewer, LLM provider switch, Agent 4 evaluation rules and `POST /evaluations` |
+| `paper_processor/` | 5 | 94% | 50% | `/process` with a fake Agent 1: caching by `pipeline_version`, file layout, 400 and 502 handling |
+| `runner/` | 63 | 94% | 50% | Run specification, sandboxed execution, timeouts, logs, result store, API and command line |
+| `dataset_agent/` | 61 | 94% | 50% | Dataset requirement, resolving and preparing data, synthetic data, API and command line |
+| `agent1/` | 28 | 64% | none | Outline and unit cutting, merge, metadata, a full run with a fake model |
+| `finetune/` | 22 | 34% | none | Pipeline steps, evaluation harness, judge, test-set loader |
+
+The 50% gate applies to the API and backend services. `agent1` is a library and `finetune` contains many scripts that run against cloud services, so they are reported but not gated. `frontend/`, `pipeline/` and `finetune_data/` have no tests.
+
+## 5. Running the tests locally
+
+Requirements: [uv](https://docs.astral.sh/uv/getting-started/installation/). uv downloads Python 3.11 itself if it is missing. Docker is only needed for the smoke test.
+
+### One component
+
+```bash
+cd backend && uv sync && uv run pytest -q
+```
+
+The components are `backend`, `paper_processor`, `runner`, `dataset_agent`, `agent1` and `finetune`. `uv sync` installs the exact versions in `uv.lock`, including the test tools.
+
+### Everything
+
+```bash
+for c in backend paper_processor runner dataset_agent agent1 finetune; do
+  (cd "$c" && uv sync && uv run pytest -q) || break
+done
+```
+
+### With coverage
+
+This is the command CI runs, with the coverage target and gate of the component (see the table above):
+
+```bash
+cd backend && uv run --with pytest-cov pytest -q \
+  --cov=src --cov-report=term-missing --cov-report=xml --cov-fail-under=50
+```
+
+- `term-missing` prints the line numbers that no test reaches.
+- `coverage.xml` is written for tools that read it; `coverage.xml`, `junit.xml` and `.coverage` are ignored by git.
+- For `agent1` use `--cov=src/agent1`.
+- The command exits with an error when the total is below the gate.
+
+### One test or one file
+
+```bash
+cd backend
+uv run pytest tests/test_api.py -q
+uv run pytest tests/test_api.py::test_pipeline_requires_purpose -q
+uv run pytest -k evaluator -q          # tests whose name contains "evaluator"
+```
+
+### Lint
+
+```bash
+uvx ruff@0.17.6 check .
+```
+
+The rules are in `ruff.toml`: syntax errors, undefined names, unused imports and unused variables. Style rules such as line length and import order are not enforced.
+
+### Smoke test
+
+The smoke test starts the image that was just built and checks its health endpoint. For the backend:
+
+```bash
+docker build -t paper2baseline-backend:ci backend
+docker run -d --name smoke -p 8000:8000 paper2baseline-backend:ci
+curl --fail http://localhost:8000/health        # {"status":"ok"}
+docker rm -f smoke
+```
+
+| Service | Build command | Port | Health endpoint |
+|---|---|---:|---|
+| backend | `docker build -t paper2baseline-backend:ci backend` | 8000 | `/health` |
+| paper-processor | `docker build -f paper_processor/Dockerfile -t paper2baseline-paper-processor:ci .` | 8001 | `/health` |
+| runner | `docker build -t paper2baseline-runner:ci runner` | 8002 | `/health` |
+| dataset-agent | `docker build -t paper2baseline-dataset-agent:ci dataset_agent` | 8003 | `/health` |
+| frontend | `docker build -t paper2baseline-frontend:ci frontend` | 8501 | `/_stcore/health` |
+
+The paper-processor image is built from the repository root because it also copies `agent1/`. The services do not need credentials to start, because model clients are created when a request arrives.
+
+## 6. Continuous integration
+
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on every push to `milestone4` or `main`, on every pull request, and on demand from the Actions tab ("Run workflow"). A newer run on the same branch cancels the older one. The workflow needs no secrets and only has read access to the repository.
+
+```text
+lint  ->  test (6 components in parallel)  ->  build and smoke test (5 images in parallel)  ->  CI result
+```
+
+| Job | What it does | Fails when |
+|---|---|---|
+| Lint | `ruff check .` over the whole repository | A syntax error, undefined name, unused import or unused variable |
+| Test (per component) | `uv sync --frozen`, then pytest with coverage on Python 3.11 | A test fails, `uv.lock` does not match `pyproject.toml`, or coverage is below the gate |
+| Build and smoke test (per image) | Builds the Docker image, starts it, and checks its health endpoint for up to 60 seconds | The image does not build, the container stops, or the health endpoint does not answer |
+| CI result | One status that is green only when all jobs above succeeded | Any job failed or was skipped |
+
+Where to find results of a run (GitHub, Actions tab):
+
+- The pass or fail mark of each job is shown on the run page.
+- The **coverage table** of each component is on the job's summary.
+- `coverage.xml` and `junit.xml` of each component are attached to the run as artifacts (`test-results-<component>`).
+- When a smoke test fails, the container log is printed in the job output.
+
+To reproduce a failing job, run the matching command from section 5 locally. CI uses the same commands, the same `uv.lock` files and Python 3.11.
+
+## 7. Writing new tests
+
+- Put tests in the `tests/` folder of the component, in a file named `test_*.py`.
+- Name a test after the behavior it checks, for example `test_pipeline_requires_purpose`: the name says what is checked and what is expected.
+- Never call a real model, GitHub or Google Cloud. Use the fakes in the component's `conftest.py` (for example `FakeLLM` in `backend/tests/conftest.py`) and pytest's `monkeypatch`.
+- Use the `data_root` fixture (or `tmp_path`) for files, so tests do not share state and never write to `/data`.
+- For every new function or endpoint, add at least one normal case and one error case.
+- When you change behavior, update the tests that describe the old behavior.
+- When you change dependencies in a `pyproject.toml`, run `uv lock` and commit the new `uv.lock`; CI installs with `--frozen`.
+- A new component needs a row in the `test` matrix and in the `build` matrix of `ci.yml`.
+
+## 8. Known gaps
+
+- **No browser end-to-end tests.** The web interface is only built and started in CI, not driven.
+- **No frontend tests** (`frontend/` has none) and no tests for `pipeline/` or `finetune_data/`.
+- **Services are not tested together.** The smoke test starts each image alone. Calls between services are tested with the other service replaced by a fake.
+- **No contract tests** between services, for example between the files Agent 3 writes and what the runner reads.
+- **Low-coverage files:** `backend/src/github_tool.py` (47%) and `backend/src/llm.py` (52%), because the calls to GitHub and to the model providers are what the fakes replace; `dataset_agent/src/llm.py` is also low.
+- **Coverage is line coverage**; branch coverage is not measured.
+- **No real model, GitHub or Vertex AI call is made in CI.** Whether the real services work together is checked by hand on a real run.
+
+## 9. Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `uv sync --frozen` fails in CI | `pyproject.toml` was changed without updating `uv.lock`. Run `uv lock` and commit it |
+| `PermissionError: '/data'` when starting a service on your machine | The services create their folders under `DATA_ROOT`, which defaults to `/data`. Set it, for example `DATA_ROOT=/tmp/p2b uv run uvicorn src.main:app --port 8000` |
+| Runner tests are skipped | `uv` is not installed or not on the path |
+| Coverage fails the gate only in CI | CI runs Python 3.11; run `uv run --python 3.11 ...` locally to match |
+| Smoke test fails in CI | Open the job and read the printed container log; reproduce with the commands in section 5 |
