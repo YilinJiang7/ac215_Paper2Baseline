@@ -1,51 +1,47 @@
-# Paper2Baseline — Milestone 3
+# Paper2Baseline — Milestone 4
 
-Paper2Baseline turns research PDFs plus an experiment purpose into a reviewed baseline codebase. Agent 1 converts each paper into a structured **Paper Skill**, Agent 2 judges which papers fit the purpose, and Agent 3 searches GitHub and, when nothing suitable exists, writes and reviews a codebase.
+Paper2Baseline turns research PDFs plus an experiment purpose into a baseline codebase. Agent 1 converts each paper into a structured **Paper Skill**, Agent 2 judges which papers fit the purpose, Agent 3 searches GitHub and, when nothing suitable exists, writes and reviews a codebase, and Agent 4 runs that code on a small dataset and evaluates the result.
 
-Milestone 3 moves the whole system onto Google Cloud: a fine-tuned Gemini model on Vertex AI, a Vertex AI pipeline for the training data and tuning, Gemini for every agent, a tested and documented API, structured logging, and a Cloud Run deployment.
+Milestone 4 adds Agent 4 in three steps: a dataset agent, a sandboxed code runner and an evaluation step.
 
-**Team** (main responsibility in Milestone 3; everyone can speak to every part):
+**Team** (main responsibility in Milestone 4; everyone can speak to every part):
 
 | Member | Main responsibility |
 |---|---|
-| Ylesia Wu | Agent 1 redesign, fine-tuning on Vertex AI, Vertex AI pipeline (tuning step), W&B tracking |
-| Tong Zhou | Dataset, teacher labelling, gold set, Agent 1 merge step, Paper Skill cache in the processor, DVC, Vertex AI pipeline data steps |
-| Hezi Jiang | Base vs tuned evaluation, Agent 3 writer–reviewer |
-| Yilin Jiang | Backend: Gemini LLM client, Agent 2 prompts, API tests, logging, README |
-| Mingjiao Diao | Cloud Run deployment, secrets, Cloud Logging |
+| Hezi Jiang | Agent 3: executable output (entry command, dependencies), revision from Agent 4 feedback |
+| Ylesia Wu | Agent 4: dataset agent and code runner |
+| Yilin Jiang | Agent 4: evaluation step, `POST /evaluations`, evaluation tests |
+| Tong Zhou | CI: tests, lint, container builds, coverage; API tests; browser end-to-end tests |
+| Mingjiao Diao | Frontend, Docker Compose, integration of the full flow, design document, screenshots and demo |
 
-- [1. What changed since Milestone 2](#1-what-changed-since-milestone-2)
+- [1. What changed since Milestone 3](#1-what-changed-since-milestone-3)
 - [2. System overview](#2-system-overview)
-- [3. Setup and local run](#3-setup-and-local-run)
-- [4. Training: fine-tuning the Agent 1 summarizer](#4-training-fine-tuning-the-agent-1-summarizer)
-- [5. Evaluation: base vs tuned](#5-evaluation-base-vs-tuned)
-- [6. ML pipeline on Vertex AI](#6-ml-pipeline-on-vertex-ai)
-- [7. Deployment on Cloud Run](#7-deployment-on-cloud-run)
+- [3. Application design](#3-application-design)
+- [4. Setup and local run](#4-setup-and-local-run)
+- [5. Agent 3: executable output and revision](#5-agent-3-executable-output-and-revision)
+- [6. Agent 4: dataset, execution, evaluation](#6-agent-4-dataset-execution-evaluation)
+- [7. Frontend](#7-frontend)
 - [8. API](#8-api)
-- [9. Monitoring](#9-monitoring)
-- [10. Tests](#10-tests)
-- [11. Data and prompt versioning](#11-data-and-prompt-versioning)
-- [12. Limitations and next steps](#12-limitations-and-next-steps)
+- [9. Tests](#9-tests)
+- [10. Continuous integration](#10-continuous-integration)
+- [11. Monitoring](#11-monitoring)
+- [12. Training: fine-tuning the Agent 1 summarizer](#12-training-fine-tuning-the-agent-1-summarizer)
+- [13. Evaluation: base vs tuned](#13-evaluation-base-vs-tuned)
+- [14. ML pipeline on Vertex AI](#14-ml-pipeline-on-vertex-ai)
+- [15. Deployment on Cloud Run](#15-deployment-on-cloud-run)
+- [16. Data and prompt versioning](#16-data-and-prompt-versioning)
+- [17. Limitations and next steps](#17-limitations-and-next-steps)
 
-## 1. What changed since Milestone 2
+## 1. What changed since Milestone 3
 
-| Area | Milestone 2 | Milestone 3 |
+| Area | Milestone 3 | Milestone 4 |
 |---|---|---|
-| Agent 1 (paper → Paper Skill) | One OpenAI call summarizing the first 120k characters into 11 fixed sections | New `agent1/` package in three steps: outline the paper into units, summarize each unit with a **fine-tuned Gemini 3.5 Flash-Lite** endpoint, then merge and describe the paper with Gemini 3.8 Flash. 13 section tags plus `other-*`, with secondary tags and fact quotes checked against the source text. See [docs/agent1_ms3_design.md](docs/agent1_ms3_design.md). |
-| Training | None | Supervised LoRA fine-tuning on Vertex AI, teacher-labelled data, W&B tracking ([finetune/](finetune/)) |
-| Training data | None | 30 verified papers with an official repo, split by paper, tracked with DVC ([finetune_data/](finetune_data/), [dvc.yaml](dvc.yaml)) |
-| Evaluation | Manual check on group members' papers | Base vs tuned harness with quote checks, tag F1 and an LLM judge on a 12-unit gold set and a 61-unit test set, logged to W&B ([docs/hezi_evaluation.md](docs/hezi_evaluation.md)) |
-| ML workflow | None | Vertex AI Pipeline: data steps → tuning job ([pipeline/](pipeline/)) |
-| LLM provider (Agents 2, 3) | OpenAI `gpt-4.1-mini` with an API key | **Gemini 3.8 Flash on Vertex AI** with Application Default Credentials; `LLM_PROVIDER=openai` keeps the old path ([backend/src/llm.py](backend/src/llm.py)) |
-| Agent 2 prompts | Inline strings; "prefer 2–4 resources" hard-coded | Versioned prompt files ([backend/src/prompts/](backend/src/prompts/)); the resource range is configurable; `purpose_judge_v2` defines the three decision labels |
-| Agent 3 | Single generation call producing a skeleton | Writer → reviewer pass: the reviewer selects its own evidence, edits the whole codebase, and reports unresolved issues; Python files are syntax-checked ([docs/writer_reviewer.md](docs/writer_reviewer.md)) |
-| Paper Skill cache | Keyed by PDF hash only | Keyed by PDF hash **and** `pipeline_version` (hash of prompts, schema and models), so a changed prompt or model reprocesses the paper |
-| API | Undocumented, untested | Documented below; 30 backend tests; path-safe download endpoint; processor timeout configurable |
-| Monitoring | Basic request logs | Structured `llm_call` lines with model, latency and token counts; retrieval and decision traces with prompt versions; Cloud Logging on Cloud Run |
-| Deployment | Local Docker Compose only | Three Cloud Run services, images in Artifact Registry, run as a dedicated service account (section 7) |
-| Shared storage | Docker volume shared by the containers | Cloud Storage bucket `paper2baseline-data-2026` mounted at `/data` in the processor and backend (section 7) |
-| Secrets | API keys in a local `.env` file | `GITHUB_TOKEN` in Secret Manager; Vertex AI is called as the service account, so no model API key (section 7) |
-| `/data` paths | Hard-coded | `DATA_ROOT` environment variable (tests, Cloud Run) |
+| Generated code | Reviewed and syntax-checked, never executed | Agent 4 prepares a small dataset, runs the code in a sandbox and evaluates the result (section 6) |
+| Data for a run | None | Dataset agent ([dataset_agent/](dataset_agent/)): a sample of a Hugging Face dataset or generated data, described in a dataset card |
+| Execution | None | Code runner ([runner/](runner/)): a container without credentials that installs the dependencies, runs the code with a timeout and records status, logs and metrics |
+| Evaluation of a run | None | Evaluation step in the backend ([backend/src/result_evaluator.py](backend/src/result_evaluator.py)): a verdict, whether the numbers can be compared with the paper, and feedback for Agent 3 |
+| API | Four backend endpoints, two processor endpoints | Adds `POST /evaluations` on the backend; the runner and the dataset agent have their own APIs (section 8) |
+| Backend tests | 30 | 54; the 24 new ones test the evaluation step against real output of the runner and the dataset agent (section 9) |
 
 ## 2. System overview
 
@@ -61,16 +57,38 @@ agent-backend (FastAPI, :8000)
     ├── Agent 2  purpose matching  (Gemini 3.8 Flash)
     ├── Agent 3  GitHub search → writer → reviewer  (Gemini 3.8 Flash)
     ▼
-JSON result + downloadable ZIP of the generated codebase
+generated/<run_id>/        code + _generation_metadata.json
+    │
+    ▼  Agent 4
+dataset-agent (:8003)      small dataset + dataset card   → datasets/<run_id>/<dataset_id>/
+code-runner   (:8002)      runs the code in a sandbox     → executions/<run_id>/<execution_id>/
+agent-backend (:8000)      evaluation of that execution   → evaluations/<run_id>/<execution_id>.json
+    │
+    ▼
+verdict ok → done        needs_repair → Agent 3 revises the code under the same run_id
 ```
 
-Three containers, defined in [docker-compose.yml](docker-compose.yml):
+On this branch each Agent 4 step is called through its own API, and `/pipeline` stops after Agent 3.
+
+Services:
 
 | Service | Code | Role |
 |---|---|---|
 | `paper-processor` | [paper_processor/](paper_processor/) + [agent1/](agent1/) | Runs Agent 1 and writes Paper Skills to `/data/skills/<paper_id>/` |
-| `agent-backend` | [backend/](backend/) | Agents 2 and 3, GitHub tool, LLM client, API |
+| `agent-backend` | [backend/](backend/) | Agents 2 and 3, GitHub tool, LLM client, Agent 4 evaluation, API |
+| `dataset-agent` | [dataset_agent/](dataset_agent/) | Agent 4: prepares a small dataset for a generated codebase |
+| `code-runner` | [runner/](runner/) | Agent 4: executes the generated code; has no model access and no credentials |
 | `frontend` | [frontend/](frontend/) | Streamlit UI |
+
+The services do not pass results to each other in HTTP bodies. Each one writes files under the shared `/data` volume (`DATA_ROOT`) and the next one reads them:
+
+| Folder | Written by | Content |
+|---|---|---|
+| `skills/<paper_id>/` | paper-processor | Paper Skill: manifest and one reference file per section |
+| `generated/<run_id>/` | Agent 3 | generated code, writer draft, review, generation metadata |
+| `datasets/<run_id>/<dataset_id>/` | dataset-agent | data files and `dataset_card.json` |
+| `executions/<run_id>/<execution_id>/` | code-runner | `result.json`, logs, files the program created |
+| `evaluations/<run_id>/<execution_id>.json` | agent-backend | evaluation report |
 
 Offline components: [finetune_data/](finetune_data/) (dataset), [finetune/](finetune/) (labelling, tuning, evaluation), [pipeline/](pipeline/) (Vertex AI Pipeline).
 
@@ -78,12 +96,12 @@ Repository layout, mapped to the roles in the course [project-setup template](ht
 
 | Template role | Here |
 |---|---|
-| `api-service` | [backend/](backend/) |
+| `api-service` | [backend/](backend/), [runner/](runner/), [dataset_agent/](dataset_agent/) |
 | `frontend-app` | [frontend/](frontend/) |
 | `data-processor` / `data-collector` | [paper_processor/](paper_processor/) + [agent1/](agent1/) at run time; [finetune_data/](finetune_data/) for the dataset |
 | `model-training` | [finetune/](finetune/) |
 | `ml-workflow` | [pipeline/](pipeline/) |
-| `model-deploy` / `deployment` | Cloud Run configuration (section 7) |
+| `model-deploy` / `deployment` | Cloud Run configuration (section 15) |
 
 Each component has its own `Dockerfile` and `pyproject.toml`; Python dependencies are pinned with a committed `uv.lock` and installed with `uv sync --frozen` in the images, so every build installs the same versions. Tests live in each component's `tests/`.
 
@@ -97,12 +115,14 @@ GCP resources (project `paper2baseline`):
 | Artifact Registry | `us-central1-docker.pkg.dev/paper2baseline/paper2baseline/` |
 | W&B project | `ylesia2002-harvard-university/paper2baseline` |
 
-## 3. Setup and local run
+## 3. Application design
+
+## 4. Setup and local run
 
 Requirements: Docker Desktop (Compose v2) and the [gcloud CLI](https://cloud.google.com/sdk/docs/install). No API keys: every model call goes to Vertex AI with your Google credentials.
 
 ```bash
-git clone --branch milestone3 https://github.com/YilinJiang7/ac215_Paper2Baseline.git
+git clone --branch milestone4 https://github.com/YilinJiang7/ac215_Paper2Baseline.git
 cd ac215_Paper2Baseline
 
 gcloud auth login
@@ -121,7 +141,7 @@ curl --fail http://localhost:8000/health; echo    # {"status":"ok"}
 curl --fail http://localhost:8501/_stcore/health  # ok
 ```
 
-Then open http://localhost:8501, enter an experiment purpose, upload PDFs and click **Run pipeline**. `docker compose logs -f` follows the logs; `docker compose down` stops the stack and `docker compose down -v` also deletes the Paper Skills and generated code.
+Then open http://localhost:8501, enter an experiment purpose, upload PDFs and click **Generate baseline →**. `docker compose logs -f` follows the logs; `docker compose down` stops the stack and `docker compose down -v` also deletes the Paper Skills and generated code.
 
 Settings in `.env` (see [.env.example](.env.example)):
 
@@ -137,13 +157,313 @@ Settings in `.env` (see [.env.example](.env.example)):
 | `GITHUB_TOKEN` | empty | Raises the GitHub search rate limit |
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | — | Only when `LLM_PROVIDER=openai` |
 
-## 4. Training: fine-tuning the Agent 1 summarizer
+Local URLs:
+
+| Service | URL |
+|---|---|
+| Frontend | http://localhost:8501 |
+| Agent backend, interactive API docs | http://localhost:8000/docs |
+| Paper processor, interactive API docs | http://localhost:8001/docs |
+
+## 5. Agent 3: executable output and revision
+
+## 6. Agent 4: dataset, execution, evaluation
+
+Agent 3's code used to be reviewed but never run. Agent 4 runs it once on a small dataset and decides what the outcome means. The three steps are separate so that the step that executes model-written code has no credentials and no model access.
+
+### 6.1 Dataset agent
+
+### 6.2 Code runner
+
+### 6.3 Evaluation
+
+The runner records what happened and does not judge it. The evaluation step reads that record and answers three questions: did the code work, can its numbers be compared with the paper, and should Agent 3 revise the code. It is a module of the agent backend, [backend/src/result_evaluator.py](backend/src/result_evaluator.py), called through `POST /evaluations` (section 8).
+
+It reads files from the shared data folder and calls no other service:
+
+| File | Written by | Used for |
+|---|---|---|
+| `executions/<run_id>/<execution_id>/result.json` | code runner | status, error, metrics, end of the program's output, hash of the code that ran |
+| `datasets/<run_id>/<dataset_id>/dataset_card.json` | dataset agent | where the data came from, file and column names, label counts |
+| `generated/<run_id>/_generation_metadata.json` | Agent 3 | experiment purpose, paper ids |
+| `skills/<paper_id>/references/results.json`, `experiments.json` | Agent 1 | what the paper reports, with the source quote of every fact |
+
+The verdict is reached in four steps. The first three are plain code.
+
+1. **Did it run?** The runner's status decides:
+
+   | Runner status | Verdict | Feedback for Agent 3 |
+   |---|---|---|
+   | `failed` | `failed` | fix the error in the traceback; the data files and columns that were actually present |
+   | `timeout` | `failed` | make the default run finish quickly on a CPU |
+   | `install_failed` | `failed` | fix the dependency list |
+   | `invalid_spec` | `failed` | provide an entry command or a `main.py` |
+   | `error` | `inconclusive` | none, because the runner broke and not the code |
+   | `succeeded` | go to step 2 | |
+
+2. **Are there metrics?** The program's `metrics.json` is flattened to name → number. If it holds no number, or a value is NaN, infinite or null, the verdict is `suspicious`.
+
+3. **Can the numbers be compared with the paper?** This follows from the dataset card and is never left to the model: a sample of the paper's own dataset gives `same_dataset_subset`, another real dataset for the same task gives `substitute_dataset`, generated data gives `not_comparable`. From the card's label counts the code also computes what a predictor that ignores its input would score (the share of the largest class), as a floor for the metrics.
+
+4. **Are the numbers plausible?** One Gemini call sees the purpose, the metrics, the floor from step 3, the dataset summary and the paper's results and experiments sections. It answers `ok` or `suspicious` with a reason, suggestions for Agent 3, and the ids of the paper facts that report the matching numbers.
+
+Only a run that finished and reported numbers reaches the model. A failed run is evaluated without a model call, so it needs no Google credentials.
+
+Checks on the model's answer:
+
+- A verdict other than `ok` or `suspicious` counts as `suspicious`.
+- The model cites paper facts by id. An id that is not in the Paper Skill is dropped. For the others the code adds the fact text, its section in the paper and the paper's own sentence, so a number in the report can be followed back to the paper.
+- Suggestions are kept only for a `suspicious` verdict, at most five.
+
+`needs_repair` is true for `failed` and `suspicious`. The report is stored as `evaluations/<run_id>/<execution_id>.json`. It is not written into `generated/<run_id>/`, because the runner copies that folder into the sandbox and hashes it, and an extra file would change the hash of the code.
+
+**Evidence.** Two calls with Gemini 3.8 Flash on 2026-11-30. The input is a real runner result: a bag-of-words classifier run on a 500-row generated dataset from the dataset agent, accuracy 0.90 on a test split where always predicting the larger class scores 0.506. The Paper Skill in this check is a one-fact test fixture, not a real paper.
+
+| Accuracy in the runner result | Verdict | Reason given by the model |
+|---|---|---|
+| 0.90 (as measured) | `ok` | "The model substantially outperforms the majority baseline (0.90 vs 0.506) on the synthetic test set without producing degenerate or trivial results." |
+| 0.51 (edited by hand) | `suspicious`, `needs_repair: true` | "The model achieved an accuracy of 0.51 on synthetic data, which is essentially equal to the chance baseline of 0.50 and majority baseline of 0.506." |
+
+For the second case the model suggested checking that the text features reach the model and that the training step updates the weights. The report of the first case, abridged:
+
+```json
+{
+  "schema_version": "evaluation_v1",
+  "run_id": "text_clf",
+  "execution_id": "20261201T000341-faa639",
+  "code_sha256": "7fef6edaae00...",
+  "execution_status": "succeeded",
+  "verdict": "ok",
+  "needs_repair": false,
+  "reason": "The model substantially outperforms the majority baseline (0.90 vs 0.506) ...",
+  "suggestions": [],
+  "metrics": {"accuracy": 0.9, "n_test": 500},
+  "comparability": "not_comparable",
+  "baseline": {"file": "test.csv", "label": "label", "n_classes": 2, "majority_accuracy": 0.506, "chance_accuracy": 0.5},
+  "paper_reported": [{
+    "fact_id": "paper1:results:u7:0", "metric": "Accuracy", "value": "91.3%",
+    "section": "5 Experiments > 5.2 Main results",
+    "text": "Accuracy on IMDb is 91.3%.",
+    "quote": "our model reaches 91.3% accuracy on IMDb"
+  }],
+  "dataset": {"mode": "synthetic", "files": [{"path": "train.csv", "rows": 500, "columns": ["text", "label"]}, "..."]},
+  "evaluated_by": "llm",
+  "prompt_version": "result_eval_v1",
+  "model": "gemini-3.8-flash"
+}
+```
+
+All fields are described in [docs/agent4_evaluation.md](docs/agent4_evaluation.md).
+
+## 7. Frontend
+
+## 8. API
+
+The backend is a FastAPI service. Interactive documentation is generated from the code at `/docs` (Swagger UI) and `/openapi.json`, locally at http://localhost:8000/docs and on Cloud Run at https://backend-62fjn5gcrq-uc.a.run.app/docs. The paper processor, the code runner and the dataset agent are FastAPI services too, with the same pages on their own ports.
+
+![Swagger UI of the agent backend](docs/images/api-docs.png)
+
+### Endpoints
+
+| Method | Path | Service | Purpose |
+|---|---|---|---|
+| `GET` | `/health` | backend `:8000` | Liveness check → `{"status":"ok"}` |
+| `GET` | `/skills` | backend | Manifests of all Paper Skills on disk |
+| `POST` | `/pipeline` | backend | Run Agents 1 → 2 → 3 on uploaded PDFs |
+| `GET` | `/generated/{run_id}/download` | backend | ZIP of a generated codebase |
+| `POST` | `/evaluations` | backend | Agent 4: evaluate one finished execution (new in Milestone 4) |
+| `GET` | `/health` | processor `:8001` | Liveness + current `pipeline_version` |
+| `POST` | `/process` | processor | Run Agent 1 on one PDF (called by the backend) |
+| `POST` | `/datasets` | dataset agent `:8003` | Agent 4: prepare a dataset for a run, see [dataset_agent/README.md](dataset_agent/README.md) |
+| `POST` | `/executions` | code runner `:8002` | Agent 4: start an execution; status, result and logs are read with `GET /executions/...`, see [runner/README.md](runner/README.md) |
+
+### `POST /pipeline`
+
+Request: `multipart/form-data` with `purpose` (text) and one or more `files` (PDF with selectable text).
+
+```bash
+curl -sS -X POST http://localhost:8000/pipeline \
+  -F "purpose=I want to develop a reinforcement learning method for sequential decision-making problems with combinatorial action spaces and hard feasibility constraints." \
+  -F "files=@paper.pdf;type=application/pdf"
+```
+
+The examples use the local Compose stack. Against the Cloud Run deployment, use the backend URL instead (no token needed):
+
+```bash
+BACKEND=https://backend-62fjn5gcrq-uc.a.run.app
+curl -sS --max-time 900 -X POST $BACKEND/pipeline \
+  -F "purpose=..." \
+  -F "files=@paper.pdf;type=application/pdf"
+```
+
+The same pipeline can be run from the deployed web UI at https://frontend-62fjn5gcrq-uc.a.run.app, which calls this backend; a run there on 2026-11-10 (run ID `722925327a44`) returned a generated, reviewed codebase that downloaded as a ZIP.
+
+Response (`200`), abridged from [docs/sample_pipeline_response.json](docs/sample_pipeline_response.json), a real run on [arXiv:2601.22211](https://arxiv.org/abs/2601.22211):
+
+```json
+{
+  "experiment_purpose": "I want to develop a reinforcement learning method ...",
+  "papers": [{
+    "paper_id": "88ea9452a3e0",
+    "title": "Latent Spherical Flow Policy for Reinforcement Learning with Combinatorial Actions",
+    "available_resources": ["abstract", "introduction", "problem", "method", "architecture",
+                            "implementation", "related_work", "experiments", "conclusion",
+                            "limitations", "training", "data", "results"],
+    "pipeline_version": "ab12d6d79303", "schema_version": "paper-skill-v2",
+    "agent1_stats": {"pages": 28, "units": 23, "summarized": 19, "missing": 0, "seconds": 17.9}
+  }],
+  "purpose_matches": [{
+    "paper_id": "88ea9452a3e0",
+    "selected_resources": ["problem", "method", "experiments"],
+    "decision": "relevant",
+    "reason": "The paper directly addresses reinforcement learning for sequential decision-making under combinatorial action spaces with hard feasibility constraints. ...",
+    "useful_aspects": ["..."], "mismatches_or_gaps": ["..."]
+  }],
+  "selected_paper_ids": ["88ea9452a3e0"],
+  "code_result": {
+    "mode": "generated_codebase",
+    "repository_search": {"suitable": false, "repositories": [], "reason": "..."},
+    "generated": {
+      "run_id": "2aa20574c5b8",
+      "provider": "vertex", "model": "gemini-3.8-flash",
+      "files": ["pyproject.toml", "README.md", "lsflow/agent.py", "lsflow/train.py", "..."],
+      "review": {"status": "reviewed", "changes": ["..."], "unresolved": [], "python_syntax_errors": []},
+      "prompt_versions": {"writer": "code_writer_v1", "review_select": "code_review_select_v1", "reviewer": "code_reviewer_v1"}
+    }
+  }
+}
+```
+
+`decision` is one of `relevant`, `partially_relevant`, `not_relevant`; the first two go on to Agent 3, and `code_result` is `null` when no paper does. `code_result.mode` is `existing_repository` (with `repository_search.repositories`) or `generated_codebase`. `review.status` is `reviewed` or `needs_attention` (unresolved issues or syntax errors remain). `/pipeline` itself only syntax-checks the generated code; running it is Agent 4's job (section 6).
+
+Download the generated code:
+
+```bash
+curl -sS --fail http://localhost:8000/generated/2aa20574c5b8/download -o generated.zip
+# on Cloud Run: curl -sS --fail $BACKEND/generated/<run_id>/download -o generated.zip
+```
+
+The ZIP holds the final files plus `_writer_draft.json`, `_review.json` and `_generation_metadata.json`.
+
+Error codes:
+
+| Code | When |
+|---|---|
+| `400` | Empty `purpose` |
+| `422` | Missing `files` field (FastAPI validation) |
+| `404` | Unknown `run_id`; ids are restricted to `[A-Za-z0-9_-]` so `..` cannot reach other folders |
+| `500` | Agent 2 or 3 failed (for example missing Google credentials); detail says which stage |
+| `502` | Paper Processor rejected a PDF (not a PDF, empty, or scanned with < 200 characters of text), failed in Agent 1, or timed out; detail includes the processor's message |
+
+Timing of the sample run: Agent 1 18 s, Agent 2 11 s, GitHub search and ranking 10 s, writer 83 s, reviewer 205 s (each including its resource-selection call) — 5 min 27 s in total ([log](docs/sample_run_ms3.log)).
+
+### `POST /evaluations`
+
+Request: JSON with `run_id` and optionally `execution_id`. Without `execution_id` the newest execution of the run is evaluated.
+
+```bash
+curl -sS -X POST http://localhost:8000/evaluations \
+  -H "Content-Type: application/json" \
+  -d '{"run_id": "2aa20574c5b8"}'
+```
+
+Response (`200`): the evaluation report shown in section 6.3. The fields a caller needs are `verdict` (`ok`, `suspicious`, `failed`, `inconclusive`), `needs_repair`, `reason` and `suggestions`. The report is also stored under `evaluations/`; calling the endpoint again evaluates again and replaces it.
+
+| Code | When |
+|---|---|
+| `404` | Unknown run or execution |
+| `409` | The execution has not finished yet |
+| `422` | `run_id` or `execution_id` with characters other than letters, digits, `_` and `-` |
+| `500` | The model call failed |
+
+## 9. Tests
+
+**Tools.** pytest; FastAPI's `TestClient` (on `httpx`) for HTTP-level tests; pytest's `monkeypatch` and `tmp_path` to replace the model, GitHub and the data folder; `pytest-cov` for coverage.
+
+**Strategy.** No test calls a model. LLM responses are replaced by a fake that returns queued answers and records the prompts it was sent, so the suites are free, offline and give the same result every time. What we test is our own code around the model: what goes into a prompt, and what happens when the answer is wrong, incomplete or unsafe. Each test gets its own temporary `DATA_ROOT`.
+
+| Level | What it covers | Where |
+|---|---|---|
+| Unit | One function or one guard: resource names the model made up are dropped, an invalid decision falls back, unsafe file paths are rejected, metrics are flattened, the baseline is computed from label counts | `backend/tests/test_purpose_agent.py`, `test_code_agent.py`, `test_llm.py`, `test_result_evaluator.py`; `agent1/tests/`; `finetune/tests/` |
+| Integration | A request through the HTTP API, with the code behind it running against files on disk: status codes, the ZIP download, the evaluation endpoint | `backend/tests/test_api.py`, `test_result_evaluator.py`; `paper_processor/tests/`; `runner/tests/`; `dataset_agent/tests/` |
+
+The evaluation tests use real output of the two other Agent 4 services as input. The six `result.json` files and the dataset card in [backend/tests/fixtures/agent4/](backend/tests/fixtures/agent4/) were written by the code runner and the dataset agent on their own fixture programs (a successful run with metrics, a successful run without metrics, a crash, a timeout, a failed install, a codebase without an entry point). The README in that folder lists the commands. If one of those services changes the shape of its output, these tests are where it shows.
+
+Run the suites from the repository root; each component has its own environment:
+
+```bash
+(cd backend         && uv sync && uv run pytest -q)    # 54 tests
+(cd paper_processor && uv sync && uv run pytest -q)
+(cd agent1          && uv sync && uv run pytest -q)
+(cd finetune        && uv sync && uv run pytest -q)
+(cd runner          && uv sync && uv run pytest -q)
+(cd dataset_agent   && uv sync && uv run pytest -q)
+```
+
+Coverage of the backend, with the lines that no test reaches:
+
+```bash
+cd backend && uv run --with pytest-cov pytest -q --cov=src --cov-report=term-missing
+```
+
+On this branch that reports 90% of `backend/src` (600 statements), and 98% of `result_evaluator.py`. The lowest files are `github_tool.py` (47%) and `llm.py` (52%): the calls to GitHub and to the model providers are the parts that the fakes replace.
+
+| Suite | Covers |
+|---|---|
+| [backend/tests/test_api.py](backend/tests/test_api.py) | Status codes 200/400/422/500/502/404 of `/pipeline`, skipping Agent 3 for irrelevant papers, ZIP download, path traversal rejected |
+| [backend/tests/test_purpose_agent.py](backend/tests/test_purpose_agent.py) | Agent 2 guards: unknown resource names dropped, fallback selection, invalid decision → `partially_relevant`, only declared resources readable, configurable range, prompt files load |
+| [backend/tests/test_code_agent.py](backend/tests/test_code_agent.py) | Writer → reviewer flow, independent reviewer selection, final files persisted, unresolved issues and syntax errors reported, unsafe paths rejected; `run()` returns an existing repository when ranking is confident and generates otherwise |
+| [backend/tests/test_llm.py](backend/tests/test_llm.py) | Provider switch and configuration errors |
+| [backend/tests/test_result_evaluator.py](backend/tests/test_result_evaluator.py) | Agent 4 evaluation. Rules: each unsuccessful runner status gives `failed` with the right stage and no model call; a runner error is `inconclusive`; missing or NaN metrics are `suspicious`; comparability per dataset mode; baseline from the test split. Model answer: invented fact ids and duplicates dropped, quotes attached by code, unreadable verdict not treated as a pass, suggestions cleaned and capped. Selection of the newest execution; unknown, unfinished and unsafe ids. `POST /evaluations`: 200, 404, 409, 422, 500 |
+| [paper_processor/tests/](paper_processor/tests/) | `/process` with a fake Agent 1: caching by `pipeline_version`, file layout, 400/502 handling |
+| [agent1/tests/](agent1/tests/) | Outline/unit cutting, merge, metadata, end-to-end run with a fake model |
+| [finetune/tests/](finetune/tests/) | Pipeline steps, evaluation harness, judge, test-set loader |
+
+## 10. Continuous integration
+
+## 11. Monitoring
+
+The processor and the backend write their logs to stdout/stderr in one format, `%(asctime)s %(levelname)s [service] %(message)s`; Cloud Run forwards both streams to **Cloud Logging**. What is logged:
+
+| Line | Where | Example from [docs/sample_run_ms3.log](docs/sample_run_ms3.log) |
+|---|---|---|
+| Every Agent 2 / Agent 3 LLM call: provider, model, latency, token counts; failures log the exception | `backend/src/llm.py` | `llm_call ok provider=vertex model=gemini-3.8-flash latency_ms=5499 input_tokens=3409 output_tokens=242` |
+| Agent 2 resource selection with prompt version | `purpose_agent.py` | `Retrieval trace paper=88ea9452a3e0 prompt=purpose_select_v1 selected_resources=['problem', 'method', 'experiments']` |
+| Agent 2 decision with prompt version | `purpose_agent.py` | `Purpose decision paper=88ea9452a3e0 prompt=purpose_judge_v2 decision=relevant` |
+| Agent 3 writer / reviewer resource selection | `code_agent.py` | `Code-agent retrieval stage=reviewer paper=88ea9452a3e0 selected_resources=[...]` |
+| Agent 1 run summary and cache hits | `paper_processor/src/main.py` | `Created Paper Skill 88ea9452a3e0: resources=[...] stats={'pages': 28, 'units': 23, 'summarized': 19, 'missing': 0, 'seconds': 17.9}` |
+| Every HTTP request with status code | uvicorn | `"POST /pipeline HTTP/1.1" 200 OK` |
+| Errors | all | `logger.exception(...)` with traceback; the API returns 4xx/5xx with a message |
+
+Milestone 4 adds one line per evaluation, written by `backend/src/result_evaluator.py`. It names the execution, the runner's status, the verdict, whether rules or the model decided, and the prompt version:
+
+```text
+Evaluation run=text_clf execution=20261201T000341-faa639 status=succeeded verdict=ok evaluated_by=llm prompt=result_eval_v1
+```
+
+When the model decided, the line follows the `llm_call` line of that call, so latency and token counts of an evaluation are in the log as well. The code runner and the dataset agent log in the same format under their own service tags.
+
+Locally: `docker compose logs -f agent-backend paper-processor`. On Cloud Run, in Logs Explorer:
+
+```text
+resource.type="cloud_run_revision" resource.labels.service_name="backend" textPayload:"llm_call"
+```
+
+shows one line per Agent 2 / Agent 3 model call. Our lines are plain text, so Cloud Logging stores them with severity `DEFAULT` (the `*` in the screenshot) and the level is part of the text: `textPayload:" ERROR "` finds our own error lines, including `llm_call failed`. `severity>=ERROR` finds the request log entries that Cloud Run writes for 5xx responses. Token counts per call make the cost of a request visible: the sample run used about 40k input and 32k output tokens across seven backend calls.
+
+**Evidence — Cloud Logging:** the query above in Logs Explorer on the deployed backend, last 24 hours: 21 `llm_call` lines, one per model call. The expanded line is from the 2026-11-10 run through the deployed frontend (run ID `722925327a44`, section 8): Gemini 3.8 Flash on Vertex AI, 5.3 s, 611 input and 68 output tokens. The `[agent-backend]` tag is the logger name, which is the same locally and on Cloud Run.
+
+![Cloud Logging: llm_call lines from the deployed backend](docs/images/cloud-logging.png)
+
+Training and evaluation runs are tracked separately in W&B (sections 12 and 13).
+
+## 12. Training: fine-tuning the Agent 1 summarizer
 
 Agent 1 step 2 summarizes one paper unit (a section or subsection) into `summary`, `facts` with source quotes and `secondary_tags`. We fine-tune **Gemini 3.5 Flash-Lite** on Vertex AI (PEFT/LoRA, adapter size 4, 2 epochs, location `us`) to do this the way the teacher model, Gemini 3.8 Flash with thinking, does. Training examples are teacher labels in the `unit_v1` format: 211 train and 56 validation units from 24 papers (one train unit whose teacher label failed is left out); the 6 test papers never enter tuning.
 
 Full details, settings and rationale: [finetune/README.md](finetune/README.md).
 
-The training data comes before tuning: [finetune_data/](finetune_data/) selects and verifies the 30 papers and splits them by paper (seed 215, 18 / 6 / 6); Agent 1 step 1 cuts them into 329 units; [finetune/src/label_units.py](finetune/src/label_units.py) labels each unit with the teacher (328 of 329 succeeded; one CQL unit failed because of control characters in its math text); and `build_jsonl.py` turns the train and validation labels into Vertex AI tuning files. All of these outputs are published under `gs://paper2baseline-data-2026/datasets/finetune-v1/` and tracked with DVC, so `dvc pull` at the repository root fetches them without calling any model (section 11).
+The training data comes before tuning: [finetune_data/](finetune_data/) selects and verifies the 30 papers and splits them by paper (seed 215, 18 / 6 / 6); Agent 1 step 1 cuts them into 329 units; [finetune/src/label_units.py](finetune/src/label_units.py) labels each unit with the teacher (328 of 329 succeeded; one CQL unit failed because of control characters in its math text); and `build_jsonl.py` turns the train and validation labels into Vertex AI tuning files. All of these outputs are published under `gs://paper2baseline-data-2026/datasets/finetune-v1/` and tracked with DVC, so `dvc pull` at the repository root fetches them without calling any model (section 16).
 
 Reproduce a run from `finetune/`:
 
@@ -164,7 +484,7 @@ Each submission is recorded in [finetune/runs/](finetune/runs/) (job name, data 
 
 ![W&B run config](docs/images/wandb-tuning-config.png)
 
-## 5. Evaluation: base vs tuned
+## 13. Evaluation: base vs tuned
 
 [finetune/src/evaluate.py](finetune/src/evaluate.py) runs the base and the tuned summarizer on held-out units, checks every fact quote against the source text, computes tag F1, and asks a judge model (Gemini 3.8 Flash) to score faithfulness and detail coverage. Results are logged to W&B with the full inputs, raw responses and judge explanations. Method, metrics and caveats: [docs/hezi_evaluation.md](docs/hezi_evaluation.md).
 
@@ -181,7 +501,7 @@ On the 12-unit human-checked gold set ([saved summary](docs/hezi_evaluation_resu
 
 The tuned model covers more of the gold facts at slightly lower quote validity; the [61-unit test run](docs/hezi_test_evaluation_results.json) gives a similar picture (higher detail coverage and teacher agreement, lower precision of retained facts). These are trade-offs on a small sample, not a demonstrated general win.
 
-## 6. ML pipeline on Vertex AI
+## 14. ML pipeline on Vertex AI
 
 [pipeline/](pipeline/) defines a Vertex AI Pipeline (Kubeflow Pipelines v2) with the data steps and the tuning job:
 
@@ -200,11 +520,13 @@ uv run python run.py --skip-tuning     # data steps only
 
 Details, image build and options: [pipeline/README.md](pipeline/README.md).
 
-**Evidence — pipeline run** `paper2baseline-summarizer-20261109223531` in the Vertex AI console: all five steps completed. The data steps rebuilt the tuning files from the published labels, and they matched the files used for the tuned model in section 4 (211 train, 56 validation). The tune step then started tuning job `6690027977226321920` with the same settings (2 epochs, adapter size 4). Its W&B run `tune-6690027977226321920` logged the same training and validation loss at every step as `tune-6959540267426775040` (validation loss 0.457 → 0.379), so the pipeline reproduces that training run. The application keeps using the endpoint from section 4.
+**Evidence — pipeline run** `paper2baseline-summarizer-20261109223531` in the Vertex AI console: all five steps completed. The data steps rebuilt the tuning files from the published labels, and they matched the files used for the tuned model in section 12 (211 train, 56 validation). The tune step then started tuning job `6690027977226321920` with the same settings (2 epochs, adapter size 4). Its W&B run `tune-6690027977226321920` logged the same training and validation loss at every step as `tune-6959540267426775040` (validation loss 0.457 → 0.379), so the pipeline reproduces that training run. The application keeps using the endpoint from section 12.
 
 ![Vertex AI pipeline run](docs/images/vertex-pipeline.png)
 
-## 7. Deployment on Cloud Run
+## 15. Deployment on Cloud Run
+
+This is the Milestone 3 deployment of the first three services. The Agent 4 services run locally in Milestone 4; deploying the full application is part of Milestone 5.
 
 The system runs as three Cloud Run services in `us-central1`, one per Dockerfile, with images in Artifact Registry at `us-central1-docker.pkg.dev/paper2baseline/paper2baseline/`.
 
@@ -224,7 +546,7 @@ The system runs as three Cloud Run services in `us-central1`, one per Dockerfile
 | Concurrency | 1 | 1 | default (80) |
 | Instances | 0–2 | 0–2 | 0–2 |
 | Storage | bucket mounted at `/data` | bucket mounted at `/data` | none |
-| Environment | `GOOGLE_CLOUD_PROJECT`, `DATA_ROOT=/data/runtime`, `AGENT1_UNIT_MODEL` (tuned endpoint from section 4) | `GOOGLE_CLOUD_PROJECT`, `DATA_ROOT=/data/runtime`, `PAPER_PROCESSOR_URL`, `GITHUB_TOKEN` (from Secret Manager) | `BACKEND_URL` |
+| Environment | `GOOGLE_CLOUD_PROJECT`, `DATA_ROOT=/data/runtime`, `AGENT1_UNIT_MODEL` (tuned endpoint from section 12) | `GOOGLE_CLOUD_PROJECT`, `DATA_ROOT=/data/runtime`, `PAPER_PROCESSOR_URL`, `GITHUB_TOKEN` (from Secret Manager) | `BACKEND_URL` |
 
 Why these settings:
 
@@ -336,153 +658,7 @@ The screenshot was taken with an identity token in the request; the services cur
 
 ![Cloud Run backend and paper processor answering /health](docs/images/cloud-run-curl.png)
 
-## 8. API
-
-The backend is a FastAPI service. Interactive documentation is generated from the code at `/docs` (Swagger UI) and `/openapi.json`, locally at http://localhost:8000/docs and on Cloud Run at https://backend-62fjn5gcrq-uc.a.run.app/docs.
-
-![Swagger UI of the agent backend](docs/images/api-docs.png)
-
-### Endpoints
-
-| Method | Path | Service | Purpose |
-|---|---|---|---|
-| `GET` | `/health` | backend `:8000` | Liveness check → `{"status":"ok"}` |
-| `GET` | `/skills` | backend | Manifests of all Paper Skills on disk |
-| `POST` | `/pipeline` | backend | Run Agents 1 → 2 → 3 on uploaded PDFs |
-| `GET` | `/generated/{run_id}/download` | backend | ZIP of a generated codebase |
-| `GET` | `/health` | processor `:8001` | Liveness + current `pipeline_version` |
-| `POST` | `/process` | processor | Run Agent 1 on one PDF (called by the backend) |
-
-### `POST /pipeline`
-
-Request: `multipart/form-data` with `purpose` (text) and one or more `files` (PDF with selectable text).
-
-```bash
-curl -sS -X POST http://localhost:8000/pipeline \
-  -F "purpose=I want to develop a reinforcement learning method for sequential decision-making problems with combinatorial action spaces and hard feasibility constraints." \
-  -F "files=@paper.pdf;type=application/pdf"
-```
-
-The examples use the local Compose stack. Against the Cloud Run deployment, use the backend URL instead (no token needed):
-
-```bash
-BACKEND=https://backend-62fjn5gcrq-uc.a.run.app
-curl -sS --max-time 900 -X POST $BACKEND/pipeline \
-  -F "purpose=..." \
-  -F "files=@paper.pdf;type=application/pdf"
-```
-
-The same pipeline can be run from the deployed web UI at https://frontend-62fjn5gcrq-uc.a.run.app, which calls this backend; a run there on 2026-11-10 (run ID `722925327a44`) returned a generated, reviewed codebase that downloaded as a ZIP.
-
-Response (`200`), abridged from [docs/sample_pipeline_response.json](docs/sample_pipeline_response.json), a real run on [arXiv:2601.22211](https://arxiv.org/abs/2601.22211):
-
-```json
-{
-  "experiment_purpose": "I want to develop a reinforcement learning method ...",
-  "papers": [{
-    "paper_id": "88ea9452a3e0",
-    "title": "Latent Spherical Flow Policy for Reinforcement Learning with Combinatorial Actions",
-    "available_resources": ["abstract", "introduction", "problem", "method", "architecture",
-                            "implementation", "related_work", "experiments", "conclusion",
-                            "limitations", "training", "data", "results"],
-    "pipeline_version": "ab12d6d79303", "schema_version": "paper-skill-v2",
-    "agent1_stats": {"pages": 28, "units": 23, "summarized": 19, "missing": 0, "seconds": 17.9}
-  }],
-  "purpose_matches": [{
-    "paper_id": "88ea9452a3e0",
-    "selected_resources": ["problem", "method", "experiments"],
-    "decision": "relevant",
-    "reason": "The paper directly addresses reinforcement learning for sequential decision-making under combinatorial action spaces with hard feasibility constraints. ...",
-    "useful_aspects": ["..."], "mismatches_or_gaps": ["..."]
-  }],
-  "selected_paper_ids": ["88ea9452a3e0"],
-  "code_result": {
-    "mode": "generated_codebase",
-    "repository_search": {"suitable": false, "repositories": [], "reason": "..."},
-    "generated": {
-      "run_id": "2aa20574c5b8",
-      "provider": "vertex", "model": "gemini-3.8-flash",
-      "files": ["pyproject.toml", "README.md", "lsflow/agent.py", "lsflow/train.py", "..."],
-      "review": {"status": "reviewed", "changes": ["..."], "unresolved": [], "python_syntax_errors": []},
-      "prompt_versions": {"writer": "code_writer_v1", "review_select": "code_review_select_v1", "reviewer": "code_reviewer_v1"}
-    }
-  }
-}
-```
-
-`decision` is one of `relevant`, `partially_relevant`, `not_relevant`; the first two go on to Agent 3, and `code_result` is `null` when no paper does. `code_result.mode` is `existing_repository` (with `repository_search.repositories`) or `generated_codebase`. `review.status` is `reviewed` or `needs_attention` (unresolved issues or syntax errors remain); generated code is syntax-checked but never executed.
-
-Download the generated code:
-
-```bash
-curl -sS --fail http://localhost:8000/generated/2aa20574c5b8/download -o generated.zip
-# on Cloud Run: curl -sS --fail $BACKEND/generated/<run_id>/download -o generated.zip
-```
-
-The ZIP holds the final files plus `_writer_draft.json`, `_review.json` and `_generation_metadata.json`.
-
-Error codes:
-
-| Code | When |
-|---|---|
-| `400` | Empty `purpose` |
-| `422` | Missing `files` field (FastAPI validation) |
-| `404` | Unknown `run_id`; ids are restricted to `[A-Za-z0-9_-]` so `..` cannot reach other folders |
-| `500` | Agent 2 or 3 failed (for example missing Google credentials); detail says which stage |
-| `502` | Paper Processor rejected a PDF (not a PDF, empty, or scanned with < 200 characters of text), failed in Agent 1, or timed out; detail includes the processor's message |
-
-Timing of the sample run: Agent 1 18 s, Agent 2 11 s, GitHub search and ranking 10 s, writer 83 s, reviewer 205 s (each including its resource-selection call) — 5 min 27 s in total ([log](docs/sample_run_ms3.log)).
-
-## 9. Monitoring
-
-The processor and the backend write their logs to stdout/stderr in one format, `%(asctime)s %(levelname)s [service] %(message)s`; Cloud Run forwards both streams to **Cloud Logging**. What is logged:
-
-| Line | Where | Example from [docs/sample_run_ms3.log](docs/sample_run_ms3.log) |
-|---|---|---|
-| Every Agent 2 / Agent 3 LLM call: provider, model, latency, token counts; failures log the exception | `backend/src/llm.py` | `llm_call ok provider=vertex model=gemini-3.8-flash latency_ms=5499 input_tokens=3409 output_tokens=242` |
-| Agent 2 resource selection with prompt version | `purpose_agent.py` | `Retrieval trace paper=88ea9452a3e0 prompt=purpose_select_v1 selected_resources=['problem', 'method', 'experiments']` |
-| Agent 2 decision with prompt version | `purpose_agent.py` | `Purpose decision paper=88ea9452a3e0 prompt=purpose_judge_v2 decision=relevant` |
-| Agent 3 writer / reviewer resource selection | `code_agent.py` | `Code-agent retrieval stage=reviewer paper=88ea9452a3e0 selected_resources=[...]` |
-| Agent 1 run summary and cache hits | `paper_processor/src/main.py` | `Created Paper Skill 88ea9452a3e0: resources=[...] stats={'pages': 28, 'units': 23, 'summarized': 19, 'missing': 0, 'seconds': 17.9}` |
-| Every HTTP request with status code | uvicorn | `"POST /pipeline HTTP/1.1" 200 OK` |
-| Errors | all | `logger.exception(...)` with traceback; the API returns 4xx/5xx with a message |
-
-Locally: `docker compose logs -f agent-backend paper-processor`. On Cloud Run, in Logs Explorer:
-
-```text
-resource.type="cloud_run_revision" resource.labels.service_name="backend" textPayload:"llm_call"
-```
-
-shows one line per Agent 2 / Agent 3 model call. Our lines are plain text, so Cloud Logging stores them with severity `DEFAULT` (the `*` in the screenshot) and the level is part of the text: `textPayload:" ERROR "` finds our own error lines, including `llm_call failed`. `severity>=ERROR` finds the request log entries that Cloud Run writes for 5xx responses. Token counts per call make the cost of a request visible: the sample run used about 40k input and 32k output tokens across seven backend calls.
-
-**Evidence — Cloud Logging:** the query above in Logs Explorer on the deployed backend, last 24 hours: 21 `llm_call` lines, one per model call. The expanded line is from the 2026-11-10 run through the deployed frontend (run ID `722925327a44`, section 8): Gemini 3.8 Flash on Vertex AI, 5.3 s, 611 input and 68 output tokens. The `[agent-backend]` tag is the logger name, which is the same locally and on Cloud Run.
-
-![Cloud Logging: llm_call lines from the deployed backend](docs/images/cloud-logging.png)
-
-Training and evaluation runs are tracked separately in W&B (sections 4 and 5).
-
-## 10. Tests
-
-No test calls a model: LLM responses are replaced by fakes, so the suites are free, offline and deterministic. Each component has its own environment; from the repository root:
-
-```bash
-(cd backend         && uv sync && uv run pytest -q)    # 30 tests
-(cd paper_processor && uv sync && uv run pytest -q)
-(cd agent1          && uv sync && uv run pytest -q)
-(cd finetune        && uv sync && uv run pytest -q)
-```
-
-| Suite | Covers |
-|---|---|
-| [backend/tests/test_api.py](backend/tests/test_api.py) | Integration tests through FastAPI's `TestClient`: status codes 200/400/422/500/502/404, skipping Agent 3 for irrelevant papers, ZIP download, path traversal rejected |
-| [backend/tests/test_purpose_agent.py](backend/tests/test_purpose_agent.py) | Agent 2 guards: unknown resource names dropped, fallback selection, invalid decision → `partially_relevant`, only declared resources readable, configurable range, prompt files load |
-| [backend/tests/test_code_agent.py](backend/tests/test_code_agent.py) | Writer → reviewer flow, independent reviewer selection, final files persisted, unresolved issues and syntax errors reported, unsafe paths rejected; `run()` returns an existing repository when ranking is confident and generates otherwise |
-| [backend/tests/test_llm.py](backend/tests/test_llm.py) | Provider switch and configuration errors |
-| [paper_processor/tests/](paper_processor/tests/) | `/process` with a fake Agent 1: caching by `pipeline_version`, file layout, 400/502 handling |
-| [agent1/tests/](agent1/tests/) | Outline/unit cutting, merge, metadata, end-to-end run with a fake model |
-| [finetune/tests/](finetune/tests/) | Pipeline steps, evaluation harness, judge, test-set loader |
-
-## 11. Data and prompt versioning
+## 16. Data and prompt versioning
 
 - **Dataset and training data (DVC).** [dvc.yaml](dvc.yaml) defines four stages: `papers` (select and download), `outline` (Agent 1 step 1 units), `label` (teacher labels) and `build_jsonl` (tuning files). Each stage lists the code and prompt files it depends on, and [dvc.lock](dvc.lock) pins the hash of every output. The outputs were produced by the scripts above and recorded with `dvc commit`; the remote is `gs://paper2baseline-data-2026/dvc-store`.
 
@@ -492,16 +668,20 @@ No test calls a model: LLM responses are replaced by fakes, so the suites are fr
   ```
 
   `dvc repro` would rerun the stale stages, including teacher labelling, which calls Gemini 3.8 Flash on every unit (cost, and the new labels will not be identical), so a prompt change should become a new version (`unit_v2`, `finetune-v2`) rather than overwrite `finetune-v1`.
-- **Prompts** are versioned files in git: Agent 1 in [agent1/src/agent1/prompts/](agent1/src/agent1/prompts/) (`outline_v1`, `unit_v1`, `meta_v1`), Agent 2 in [backend/src/prompts/](backend/src/prompts/) (`purpose_select_v1`, `purpose_judge_v1`, `purpose_judge_v2`), Agent 3 in [backend/src/prompts/code/](backend/src/prompts/code/). Editing a prompt means adding a new version; the active version is logged with every run.
+- **Prompts** are versioned files in git: Agent 1 in [agent1/src/agent1/prompts/](agent1/src/agent1/prompts/) (`outline_v1`, `unit_v1`, `meta_v1`), Agent 2 in [backend/src/prompts/](backend/src/prompts/) (`purpose_select_v1`, `purpose_judge_v1`, `purpose_judge_v2`), Agent 3 in [backend/src/prompts/code/](backend/src/prompts/code/), the Agent 4 evaluation in [backend/src/prompts/evaluation/](backend/src/prompts/evaluation/) (`result_eval_v1`). Editing a prompt means adding a new version; the active version is logged with every run.
 - **Paper Skills** carry `schema_version` (`paper-skill-v2`), `outline_version`, `unit_version`, `meta_version`, the models used and a combined `pipeline_version`; the processor reuses a cached skill only when its `pipeline_version` matches the running code.
 - **Generated code** records provider, model, prompt versions, selected resources and the review in `_generation_metadata.json`.
+- **Agent 4 records** carry a schema version: `dataset_card_v1`, `execution_v1`, `evaluation_v1`. A revised codebase keeps its `run_id`, so the runner stores a SHA-256 of the files it ran (`code_sha256`) and the evaluation report repeats it together with the prompt version and the model. A verdict can therefore be matched to one version of the code.
 - **Training runs** are recorded in [finetune/runs/](finetune/runs/) and in W&B; evaluation runs upload their inputs, outputs and code snapshot as a W&B artifact.
 
-## 12. Limitations and next steps
+## 17. Limitations and next steps
 
-- **Generated code is reviewed, not executed.** Running it in a sandbox and comparing metrics with the paper's reported results (Agent 4) is the next milestone.
-- **One review pass.** The writer → reviewer loop stops after a single edit; iterating until "no major problem" and adding an experience agent that collects recurring mistakes is planned.
+- **Agent 4 is not chained into `/pipeline` on this branch.** The dataset agent, the runner and the evaluation are called one after the other through their own APIs.
+- **The evaluation has only seen fixture programs.** Its tests and the two model checks in section 6.3 use the runner's fixture programs and a generated dataset, not yet a codebase written by Agent 3 for a real paper.
+- **`ok` means the code appears to work.** The run is short and on a small dataset. On generated data the only reference is the floor of a predictor that ignores its input; the paper's numbers are shown for context and not compared.
+- **The plausibility check is a model judgment** and has not been measured against labelled cases.
 - **Repository reuse is judged by the model.** When the ranking call marks a GitHub candidate as suitable with confidence ≥ 0.65, Agent 3 returns it instead of generating code; on the deployed system it found the official DDIM repository (`ermongroup/ddim`, confidence 0.98), but it has not yet been evaluated on the 30 dataset papers.
 - **Agent 2 is not yet evaluated.** The "2–4 resources" range and the `v1`/`v2` judge prompts are configurable so that a hand-labelled set of paper–purpose pairs can be used to compare accuracy, tokens and latency.
+- **One review pass.** The writer → reviewer loop stops after a single edit; iterating until "no major problem" and adding an experience agent that collects recurring mistakes is planned.
 - **Latency.** The reviewer call dominates end-to-end time (about 3 min on the sample); the request is still synchronous, so a job queue with polling is planned.
 - **Tuning gains are small and mixed** on a 12-unit gold set; more labelled data and a human-checked test set would make the comparison meaningful.
