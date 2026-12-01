@@ -78,6 +78,8 @@ def test_reviewer_loads_its_own_resources_and_final_code_is_saved(data_root):
     with zipfile.ZipFile(io.BytesIO(zip_generated_run(metadata["run_id"]))) as archive:
         assert archive.read("main.py").decode() == "print('implemented')\n"
         assert archive.read("pyproject.toml").decode() == PROJECT
+        assert b"def dataset_path(" in archive.read("_p2b_data.py")
+        assert "_p2b_data.py" in metadata["files"]
         archived_metadata = json.loads(archive.read("_generation_metadata.json"))
         assert archived_metadata["artifact"] == metadata["artifact"]
         assert archived_metadata["entry_command"] == entry_command
@@ -122,7 +124,7 @@ def test_external_blocker_only_stops_without_revising(data_root):
     assert len(llm.calls) == 4
 
 
-@pytest.mark.parametrize("path", ["../escape.py", "/tmp/escape.py", "_review.json", "x/../../escape", "C:/escape"])
+@pytest.mark.parametrize("path", ["../escape.py", "/tmp/escape.py", "_review.json", "_p2b_data.py", "x/../../escape", "C:/escape"])
 def test_writer_revision_cannot_write_unsafe_or_reserved_files(data_root, path):
     from src.code_agent import CodeAgent
 
@@ -286,3 +288,18 @@ def test_invalid_entry_command_is_reported_to_writer(data_root, invalid):
     assert metadata["review"]["status"] == "reviewed"
     assert "metrics.json" in llm.calls[1][0]
     assert "metrics.json" in llm.calls[6][0]
+
+
+def test_runner_demo_option_is_sent_back_to_writer(data_root):
+    from src.code_agent import CodeAgent
+
+    draft = {**bundle("print('ok')"), "entry_command": ["python", "main.py", "--demo"]}
+    revised = {**bundle("print('ok')"), "changes": ["Removed demo flag"]}
+    llm = FakeLLM([{}, draft, {}, review(), revised, {}, review()])
+
+    metadata = CodeAgent(llm).generate_codebase("Implement", [])
+
+    assert json.loads(llm.calls[4][1])["feedback"]["artifact_errors"] == [
+        "entry_command must use the experiment path without --demo",
+    ]
+    assert metadata["entry_command"] == ["python", "main.py"]

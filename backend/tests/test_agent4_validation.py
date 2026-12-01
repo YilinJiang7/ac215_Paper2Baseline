@@ -110,6 +110,7 @@ def test_pipeline_evaluates_at_most_twice(
         with zipfile.ZipFile(io.BytesIO(download.content)) as archive:
             metadata = json.loads(archive.read("_generation_metadata.json"))
             assert archive.read("main.py") == b"print('reads target')"
+            assert b"def dataset_path(" in archive.read("_p2b_data.py")
         assert metadata["experiment_id"] == metadata["parent_run_id"] == original_id
         assert metadata["feedback_execution_id"] == "e1"
         assert metadata["code_revision"] == 1
@@ -139,3 +140,19 @@ def test_dataset_without_external_files_is_not_mounted(monkeypatch):
     result = {"generated": {"run_id": "initial", "files": [], "metrics_expected": False}}
     validation.validate_generated(None, result, "http://dataset", "http://runner")
     assert result["validation"]["status"] == "succeeded"
+
+
+def test_bundle_with_invalid_entry_command_does_not_run(monkeypatch):
+    from src import validation
+
+    def post(*args):
+        pytest.fail("A bundle with an invalid entry command should not reach Agent 4")
+
+    monkeypatch.setattr(validation, "_post", post)
+    result = {"generated": {
+        "run_id": "initial",
+        "review": {"artifact_errors": ["entry_command must use the experiment path without --demo"]},
+    }}
+    validation.validate_generated(None, result, "http://dataset", "http://runner")
+    assert result["validation"]["stage"] == "artifact"
+    assert result["validation"]["attempts"] == []

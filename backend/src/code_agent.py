@@ -21,6 +21,8 @@ GENERATED_DIR = Path(os.getenv("DATA_ROOT", "/data")) / "generated"
 GENERATED_DIR.mkdir(parents=True, exist_ok=True)
 PROMPTS_DIR = Path(__file__).parent / "prompts" / "code"
 MAX_WRITER_REVISIONS = 2
+ARTIFACT_PROMPT = "code_artifact_v3"
+DATA_HELPER = "_p2b_data.py"
 
 
 def _prompt(name: str) -> str:
@@ -35,6 +37,7 @@ def _files(result: dict[str, Any]) -> dict[str, str]:
         path = Path(rel)
         if (not rel or path.is_absolute() or ".." in path.parts or ":" in rel or "\x00" in rel
                 or path.name == "_review.json"
+                or DATA_HELPER in path.parts
                 or path.name.startswith(("_generation_", "_writer_", "_review_"))):
             raise ValueError(f"Unsafe or reserved generated file path: {rel!r}")
         rel = path.as_posix()
@@ -67,6 +70,8 @@ def _check_bundle(result: dict[str, Any]):
         )
     else:
         artifact["run_command"].extend(entry_command[2:])
+        if any(arg == "--demo" or arg.startswith("--demo=") for arg in entry_command[2:]):
+            artifact_errors.append("entry_command must use the experiment path without --demo")
     if not isinstance(result.get("metrics_expected"), bool):
         artifact_errors.append("metrics_expected must be a boolean")
     if "metrics.json" in final_files:
@@ -294,7 +299,7 @@ Only return resource names that are actually available for that paper.
             },
             ensure_ascii=False,
         )
-        artifact_prompt = _prompt("code_artifact_v2")
+        artifact_prompt = _prompt(ARTIFACT_PROMPT)
         draft = self.llm.json(
             _prompt("code_writer_v1") + "\n\n" + artifact_prompt, user, temperature=0.2
         )
@@ -382,11 +387,11 @@ Only return resource names that are actually available for that paper.
             "metrics_expected": original.get("metrics_expected", False),
             "files": [
                 {"path": path, "content": (source / path).read_text(encoding="utf-8")}
-                for path in original["files"]
+                for path in original["files"] if path != DATA_HELPER
             ],
         }
         result = self.llm.json(
-            _prompt("code_writer_execution_revision_v1") + "\n\n" + _prompt("code_artifact_v2"),
+            _prompt("code_writer_execution_revision_v1") + "\n\n" + _prompt(ARTIFACT_PROMPT),
             json.dumps({
                 "experiment_purpose": purpose,
                 "draft": draft,
@@ -429,7 +434,8 @@ Only return resource names that are actually available for that paper.
     ) -> dict[str, Any]:
         run_id = uuid.uuid4().hex[:12]
         out_dir = GENERATED_DIR / run_id
-        prompt_versions = {"artifact": "code_artifact_v2"}
+        prompt_versions = {"artifact": ARTIFACT_PROMPT}
+        files = {**files, DATA_HELPER: Path(__file__).with_name(DATA_HELPER).read_text(encoding="utf-8")}
         if writer_draft is None:
             prompt_versions["writer_revision"] = "code_writer_execution_revision_v1"
         else:

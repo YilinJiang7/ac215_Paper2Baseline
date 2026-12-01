@@ -65,6 +65,9 @@ def validate_generated(
     code_result["validation"] = validation
     stage = "artifact"
     try:
+        artifact_errors = current.get("review", {}).get("artifact_errors", [])
+        if artifact_errors:
+            raise ValueError("Generated bundle failed artifact checks: " + "; ".join(artifact_errors))
         if "metrics.json" in current["files"]:
             raise ValueError("Generated bundle contains a precomputed metrics.json")
 

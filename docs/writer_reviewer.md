@@ -31,8 +31,10 @@ with the relative entry point and dependency file, install and run argument
 arrays, and the declared Python version range and dependencies when available.
 The top-level `entry_command` is the Runner's argument array, such as
 `["python", "main.py", "--split", "test"]`. The local `artifact.run_command`
-includes the same arguments and adds the uv prefix. Generated code that needs a
-prepared dataset reads the `P2B_DATA_DIR` environment variable by default.
+includes the same arguments and adds the uv prefix. Generated bundles include
+`_p2b_data.py`. For experiments using prepared data, the generated entry point
+uses this helper to resolve inputs under `P2B_DATA_DIR` and report missing
+paths or columns. Bundled samples require an explicit local `--demo` invocation.
 An invalid or missing entry command is sent back to the Writer for revision.
 
 For experiments with evaluation, the generated code writes its computed

@@ -1,0 +1,47 @@
+Generated Python project contract:
+- Root main.py is the sole public experiment entry point. It routes experiment
+  commands, supports --help without running an experiment, and has its actual
+  arguments and required inputs documented in README.md.
+- Root pyproject.toml has a [project] table with name, version, requires-python,
+  and explicit PEP 508 runtime dependencies. A standard-library-only project
+  declares dependencies = []. Runtime dependencies cover every third-party
+  library used at runtime, with development dependencies kept separate.
+- README.md documents these commands from the project root:
+    uv sync --no-dev --no-install-project
+    uv run --no-sync python main.py
+  It explains the required experiment arguments. Installation skips the project
+  itself, so local imports work from the root entry point.
+- Each Writer response, including revisions, has a top-level entry_command
+  array starting with ["python", "main.py"]. Include the actual arguments
+  needed for a default invocation of the requested experiment, and document
+  that invocation in README.md. Use one string per argument, including values
+  with spaces. Use paths relative to the project for bundled inputs. Do not
+  rely on shell interpolation, a host path, or an invocation that only prints
+  help.
+- Agent 3 ships _p2b_data.py automatically. No Writer file bundle includes
+  that module. When a task needs external data, its default entry command
+  uses `from _p2b_data import dataset_path, require_columns` (or
+  `dataset_root` when a library needs the entire directory).
+  `dataset_path("test.csv")` resolves a required relative input exclusively
+  under P2B_DATA_DIR and raises if it is missing. For tabular data, call
+  `require_columns(path, actual_columns, required_columns)` after parsing.
+  Invalid data must raise a clear error. Do not catch loader errors to fall
+  back to bundled samples or regenerate data. A bundled demo is allowed
+  only behind an explicit --demo flag, using the loader's demo_root keyword.
+  The Runner's entry_command never includes --demo or a data path override.
+  Experiments that inherently generate their own data can run without a dataset.
+- The Reviewer traces the default entry command to this helper and flags
+  hard-coded data paths, silent sample fallbacks, and missing validation for
+  externally prepared inputs.
+- When the experiment includes evaluation, the entry command reaches the
+  evaluation step. That step writes actual computed metrics as a valid JSON
+  object to metrics.json in the project working directory. Do not bundle a
+  precomputed metrics.json or fabricate metrics. Tasks outside evaluation
+  may produce their requested outputs without writing metrics.json.
+- The Reviewer traces entry_command as well as README commands. It flags
+  mismatched arguments or, for evaluation, a missing metrics.json write
+  along that command's execution path.
+- In each Writer response set the top-level boolean metrics_expected to true
+  when the default invocation includes evaluation and writes metrics.json,
+  or false for an invocation whose requested output does not include metrics.
+  The Reviewer checks that this flag matches the requested experiment.
