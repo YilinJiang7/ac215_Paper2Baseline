@@ -12,6 +12,8 @@ Return JSON only:
       "path": "train.csv",
       "format": "csv | jsonl | parquet | npz",
       "split": "train | validation | test",
+      "delimiter": ",",
+      "header": true,
       "columns": [
         {"name": "text", "type": "int | float | text | category | image", "role": "feature | label | id",
          "classes": ["only for a category column, if the code names them"],
@@ -25,6 +27,7 @@ Return JSON only:
 Rules:
 - Use only what the code and README show. Do not invent files or columns.
 - Column names must be exactly the names the code uses.
+- Any delimited text file is format "csv", whatever its extension (.csv, .tsv, .txt). Set "delimiter" to the single character the code splits on ("\t" for a tab) and "header" to false when the code treats the first line as data. List the columns in the order the code reads them.
 - For an npz file, columns are its arrays (e.g. "X" of type image or float, "y" as the label).
 - If the program creates its own data (simulation, reinforcement-learning environment, random tensors) and reads no file, return "needs_data": false and an empty "files" list.
 - If the code downloads a dataset itself instead of reading local files, describe the files it would need locally in the simplest tabular form and say so in "notes".

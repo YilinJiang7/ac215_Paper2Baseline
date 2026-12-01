@@ -7,13 +7,13 @@ Prepares a small dataset for one generated codebase, in the file layout and with
 - Writes `DATA_ROOT/datasets/<run_id>/<dataset_id>/`.
 - Calls Gemini on Vertex AI (at most two calls per dataset) and the Hugging Face Hub.
 
-It runs after Agent 3 has written the code and before the runner. A dataset is prepared once per run and reused in later revision rounds.
+It runs after Agent 3 has written the code and before the runner. A dataset is prepared once, for the first run, and reused in later revision rounds: a revised run has a new `run_id`, and the runner takes the parent's dataset through `dataset_run_id`.
 
 ## Steps
 
 1. **Requirement: what the code reads.** Taken from, in order:
    - a `requirement` in the request,
-   - `data_requirement` in Agent 3's `_generation_metadata.json` (provisional key),
+   - `data_requirement` in Agent 3's `_generation_metadata.json` (Agent 3 does not write it at present, so the next source is used),
    - one model call that reads the run folder's README and Python files (`prompts/dataset_requirement_v1.txt`).
 2. **Plan: where the data comes from.** One model call (`prompts/dataset_plan_v1.txt`) sees the requirement and what the Paper Skills say about the paper's datasets. It answers with a Hugging Face dataset, with a column mapping, or asks for generated data.
 3. **Files.**
@@ -55,7 +55,8 @@ Generated data is a stand-in for checking that the code runs end to end. Feature
 }
 ```
 
-- `format`: `csv`, `jsonl`, `parquet` or `npz`.
+- `format`: `csv`, `jsonl`, `parquet` or `npz`. Any delimited text file counts as `csv`, whatever its extension.
+- Optional per `csv` file: `delimiter` (one character, default `,`; `"\t"` for a tab) and `header` (default `true`). With another delimiter than a comma, values are written unquoted, and the delimiter and line breaks inside a value become spaces, so code that splits each line works.
 - Column `type`: `int`, `float`, `text`, `category` or `image`; `role`: `feature`, `label` or `id`.
 - Optional per column: `classes` (names for a category), `shape` (for an image, e.g. `[28, 28]`). Image columns need the `npz` format, where each column is one array.
 - `path` is relative to the data folder.
@@ -70,7 +71,7 @@ Generated data is a stand-in for checking that the code runs end to end. Feature
 | `mode` | `paper_dataset_subset`, `substitute_dataset`, `synthetic` or `none` |
 | `source`, `repo_id`, `config` | e.g. `huggingface:cornell-movie-review-data/rotten_tomatoes`, or `generated` |
 | `column_mapping` | Hub column name to the name the code expects |
-| `files` | per file: `path`, `format`, `split`, `rows`, `bytes`, `columns`, `label_stats` |
+| `files` | per file: `path`, `format`, `split`, `delimiter` and `header` (csv only), `rows`, `bytes`, `columns`, `label_stats` |
 | `requirement` | the requirement that was used, with its `source` (`request`, `metadata`, `inferred`) |
 | `caps`, `seed` | row and size limits; the seed for generated data |
 | `notes` | the model's reason, fallbacks taken, warnings such as a label with a single class |
@@ -164,4 +165,4 @@ Compose service block, to add next to the existing services:
 cd dataset_agent && uv sync && uv run pytest -q --cov=src
 ```
 
-61 tests. The model and the Hub are replaced by fakes; nothing is downloaded.
+63 tests. The model and the Hub are replaced by fakes; nothing is downloaded.

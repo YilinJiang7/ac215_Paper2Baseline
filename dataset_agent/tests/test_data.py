@@ -99,6 +99,30 @@ def test_table_formats_roundtrip_and_card_entry(tmp_path, fmt, reader):
     assert sum(info.label_stats["label"]["counts"].values()) == 20
 
 
+def test_delimited_text_without_header_is_split_by_plain_line_code(tmp_path):
+    spec = FileSpec.model_validate({"path": "train.txt", "delimiter": "\\t", "header": False, "columns": [
+        {"name": "text", "type": "text"}, {"name": "label", "type": "int", "role": "label"}]})
+    assert spec.delimiter == "\t"
+    frame = pd.DataFrame({"text": ['a "quoted", line', "tab\there\nand a break"], "label": [1, 0]})
+    path = tmp_path / "train.txt"
+    write_table(frame, path, spec.format, spec.delimiter, spec.header)
+    lines = [line.split("\t") for line in path.read_text().splitlines()]
+    assert lines == [['a "quoted", line', "1"], ["tab here and a break", "0"]]
+
+    info = describe(spec, path, frame)
+    assert info.delimiter == "\t" and info.header is False and info.rows == 2
+    assert FileSpec(path="a.csv").delimiter == "," and FileSpec(path="a.csv", delimiter="").delimiter == ","
+    assert describe(FileSpec(path="a.parquet", format="parquet"), path, frame).delimiter is None
+    with pytest.raises(ValueError):
+        FileSpec(path="a.csv", delimiter="::")
+
+
+def test_csv_without_header_keeps_standard_quoting(tmp_path):
+    frame = pd.DataFrame({"text": ["a, b"], "label": [1]})
+    write_table(frame, tmp_path / "t.csv", "csv", ",", False)
+    assert (tmp_path / "t.csv").read_text() == '"a, b",1\n'
+
+
 def test_array_file_and_unknown_format(tmp_path):
     arrays = {"X": np.zeros((4, 2)), "y": np.array([0, 1, 1, 0])}
     write_arrays(arrays, tmp_path / "a.npz")

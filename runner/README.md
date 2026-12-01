@@ -17,14 +17,14 @@ Runs the code Agent 3 generated, once, in a contained child process, and records
 | Data | Read from the folder in the `P2B_DATA_DIR` environment variable (also reachable as `./data`). |
 | Revision number | Optional integer `code_revision` in `_generation_metadata.json`. |
 
-The entry command and revision keys are provisional until Agent 3's structured output is final. They are read in one place, `src/spec.py`.
+Agent 3 writes `entry_command` (always starting with `python main.py`) and `code_revision` to the metadata. They are read in one place, `src/spec.py`.
 
 A request can override the command, dependency file and metrics path, so a codebase that does not follow the conventions can still be run.
 
 ## What one execution does
 
 1. Resolve the spec (request, then metadata, then fallback). Nothing runnable gives status `invalid_spec`.
-2. Copy the program's files to a scratch folder on local disk. Agent 3's bookkeeping files (`_generation_*`, `_writer_*`, `_review*`) are left out. A SHA-256 over the copied files is recorded as `code_sha256`, because a revised codebase keeps its `run_id`.
+2. Copy the program's files to a scratch folder on local disk. Agent 3's bookkeeping files (`_generation_*`, `_writer_*`, `_review*`) are left out. A SHA-256 over the copied files is recorded as `code_sha256`, so each result says exactly which code ran. A revised codebase gets a new `run_id`, with `parent_run_id` in its metadata.
 3. Copy the dataset folder, if one was given, to `data/` in the scratch folder.
 4. Create a venv with `uv`, then install the dependencies into it with the base interpreter's `pip` (with `uv` if that interpreter has no pip). From `pyproject.toml` only the dependency list is installed, so the project itself does not have to be buildable: `[project].dependencies`, else a `requirements.txt` next to it, else the names under `[tool.poetry.dependencies]`.
 5. Run the entry command with a timeout.
