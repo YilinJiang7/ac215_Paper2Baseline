@@ -1,0 +1,19 @@
+# Lint configuration shared by every component (run from the repository root).
+# Only real problems are blocking: syntax errors, undefined names, unused
+# imports and unused variables. Style rules (line length, import order,
+# ambiguous names, lambda assignment) are intentionally not enforced.
+target-version = "py311"
+
+exclude = [
+  ".venv",
+  "wandb",
+  "finetune/data",
+  "finetune_data/dataset",
+]
+
+[lint]
+select = ["E4", "E7", "E9", "F"]
+ignore = [
+  "E731",  # lambda assigned to a name: style only
+  "E741",  # ambiguous variable name such as `l`: style only
+]

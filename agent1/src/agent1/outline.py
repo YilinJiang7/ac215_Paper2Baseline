@@ -307,7 +307,7 @@ def _int_number(number: str | None) -> list[int] | None:
 
 def find_repair_tasks(headings: list[Heading], n: int, split_tokens: int, flags: list[dict]) -> list[dict]:
     """Numbering gaps and suspiciously long spans (design doc, section 3, step 5)."""
-    from .units import est_tokens, heading_ends
+    from .units import heading_ends
 
     tasks: list[dict] = []
     # fix level jumps (1 -> 3) deterministically

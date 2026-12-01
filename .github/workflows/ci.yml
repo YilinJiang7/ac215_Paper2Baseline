@@ -1,0 +1,156 @@
+# Continuous integration for Paper2Baseline.
+#
+# Pipeline order follows the CI/CD lecture: prep -> test -> build -> summary.
+#   lint   ruff over the whole repository (blocking rules only, see ruff.toml)
+#   test   unit and integration tests of every component, with a coverage
+#          report and a 50% coverage gate on the API and backend services
+#   build  docker build of every service image (build only, nothing is pushed;
+#          deployment belongs to Milestone 5)
+#   ci-ok  one status that is green only when all of the jobs above passed
+#
+# No secrets are needed: every test replaces the LLM and external services
+# with fakes, so no cloud credentials are used in CI.
+name: CI
+
+on:
+  push:
+    branches: [milestone4, main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer run on the same branch makes the older one pointless.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.13.8"
+  RUFF_VERSION: "0.17.6"
+  # The Dockerfiles use Python 3.11, so the tests do too.
+  UV_PYTHON: "3.11"
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Run ruff
+        run: uvx ruff@${{ env.RUFF_VERSION }} check . --output-format=github
+
+  test:
+    name: Test (${{ matrix.name }})
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      # Keep going when one component fails so that one run shows every failure.
+      fail-fast: false
+      matrix:
+        include:
+          # gate = minimum total coverage in percent (0 = report only).
+          # The gate applies to the API and backend services.
+          - { name: backend,         dir: backend,         cov: src,        gate: 50 }
+          - { name: paper-processor, dir: paper_processor, cov: src,        gate: 50 }
+          - { name: runner,          dir: runner,          cov: src,        gate: 50 }
+          - { name: dataset-agent,   dir: dataset_agent,   cov: src,        gate: 50 }
+          - { name: agent1,          dir: agent1,          cov: src/agent1, gate: 0 }
+          - { name: finetune,        dir: finetune,        cov: src,        gate: 0 }
+    steps:
+      - uses: actions/checkout@v7
+
+      # A component that does not exist on this branch is skipped.
+      - uses: astral-sh/setup-uv@v10
+        if: hashFiles(format('{0}/pyproject.toml', matrix.dir)) != ''
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: "**/uv.lock"
+
+      - name: Install dependencies
+        if: hashFiles(format('{0}/pyproject.toml', matrix.dir)) != ''
+        working-directory: ${{ matrix.dir }}
+        run: uv sync --frozen --group dev
+
+      - name: Run tests with coverage
+        if: hashFiles(format('{0}/pyproject.toml', matrix.dir)) != ''
+        working-directory: ${{ matrix.dir }}
+        run: >
+          uv run --with pytest-cov pytest -q
+          --cov=${{ matrix.cov }}
+          --cov-report=term-missing
+          --cov-report=xml
+          --junitxml=junit.xml
+          --cov-fail-under=${{ matrix.gate }}
+
+      - name: Publish coverage table
+        if: always() && hashFiles(format('{0}/pyproject.toml', matrix.dir)) != ''
+        working-directory: ${{ matrix.dir }}
+        run: |
+          {
+            echo "### Coverage: ${{ matrix.name }}"
+            echo
+            uv run --with pytest-cov coverage report --format=markdown || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload test results
+        if: always() && hashFiles(format('{0}/pyproject.toml', matrix.dir)) != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-${{ matrix.name }}
+          path: |
+            ${{ matrix.dir }}/coverage.xml
+            ${{ matrix.dir }}/junit.xml
+          if-no-files-found: ignore
+
+  build:
+    name: Build image (${{ matrix.name }})
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: backend,         context: backend,       dockerfile: backend/Dockerfile }
+          - { name: frontend,        context: frontend,      dockerfile: frontend/Dockerfile }
+          # Built from the repository root because the image also copies agent1/.
+          - { name: paper-processor, context: .,             dockerfile: paper_processor/Dockerfile }
+          - { name: runner,          context: runner,        dockerfile: runner/Dockerfile }
+          - { name: dataset-agent,   context: dataset_agent, dockerfile: dataset_agent/Dockerfile }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+        if: hashFiles(matrix.dockerfile) != ''
+      - name: Build image
+        if: hashFiles(matrix.dockerfile) != ''
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: false
+          tags: paper2baseline-${{ matrix.name }}:ci
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  ci-ok:
+    name: CI result
+    needs: [lint, test, build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job to succeed
+        env:
+          LINT: ${{ needs.lint.result }}
+          TEST: ${{ needs.test.result }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          echo "lint=$LINT test=$TEST build=$BUILD"
+          [ "$LINT" = "success" ] && [ "$TEST" = "success" ] && [ "$BUILD" = "success" ]

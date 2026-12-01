@@ -2,7 +2,6 @@
 No model is called."""
 
 import importlib
-import json
 import sys
 from pathlib import Path
 
@@ -99,7 +98,7 @@ def test_reuses_skill_only_for_same_pipeline_version(app):
     post(client, pdf)
     assert len(calls) == 1  # second upload served from cache
     version["value"] = "v-new"  # e.g. a new tuned endpoint or prompt version
-    m = post(client, pdf).json()
+    post(client, pdf).json()
     assert len(calls) == 2
 
 
