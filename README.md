@@ -70,7 +70,7 @@ final bundle + execution result
 POST /evaluations         evaluates a finished execution → evaluations/<run_id>/<execution_id>.json
 ```
 
-When both Agent 4 service URLs are configured, `/pipeline` prepares data and validates generated bundles with up to two Runner executions. The separate `POST /evaluations` endpoint produces the paper-comparison report.
+When both Agent 4 service URLs are configured, `/pipeline` prepares data and validates generated bundles with up to two Runner executions. The Evaluator assesses each completed execution. Use `POST /evaluations` to request a fresh report for a completed run.
 
 Services:
 
@@ -750,7 +750,7 @@ The screenshot was taken with an identity token in the request; the services cur
 
 ## 17. Limitations and next steps
 
-- **The paper-comparison report is requested separately.** `/pipeline` returns execution outcomes and metrics. `POST /evaluations` adds the model verdict and comparability assessment.
+- **Evaluator fallback.** If the Evaluator fails, `/pipeline` reports the evaluation error and uses the Runner checks to decide whether to repair.
 - **The evaluation has only seen fixture programs.** Its tests and the two model checks in section 6.3 use the runner's fixture programs and a generated dataset, not yet a codebase written by Agent 3 for a real paper.
 - **`ok` means the code appears to work.** The run is short and on a small dataset. On generated data the only reference is the floor of a predictor that ignores its input; the paper's numbers are shown for context and not compared.
 - **The plausibility check is a model judgment** and has not been measured against labelled cases.

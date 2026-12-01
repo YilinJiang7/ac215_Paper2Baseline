@@ -8,6 +8,7 @@ from typing import Any
 import requests
 
 from .code_agent import CodeAgent
+from .result_evaluator import evaluate_execution
 
 logger = logging.getLogger(__name__)
 REPAIRABLE = {"failed", "install_failed", "invalid_spec", "timeout"}
@@ -57,6 +58,24 @@ def _outcome(artifact: dict[str, Any], execution: dict[str, Any]) -> str:
     return "succeeded"
 
 
+def _evaluate_attempt(artifact: dict[str, Any], execution: dict[str, Any]) -> tuple[dict, bool]:
+    outcome = _outcome(artifact, execution)
+    attempt = {"outcome": outcome, "execution": execution}
+    needs_repair = outcome in REPAIRABLE or outcome == "invalid_metrics"
+    try:
+        report = evaluate_execution(artifact["run_id"], execution["execution_id"])
+    except Exception as exc:
+        logger.exception("Evaluation failed for execution %s", execution["execution_id"])
+        attempt["evaluation_error"] = str(exc)
+    else:
+        attempt["evaluation_report"] = report
+        if outcome == "succeeded":
+            needs_repair = report["needs_repair"]
+            if report["verdict"] != "ok":
+                attempt["outcome"] = report["verdict"]
+    return attempt, needs_repair
+
+
 def validate_generated(
     agent: CodeAgent, code_result: dict[str, Any], dataset_url: str, runner_url: str,
 ) -> None:
@@ -79,22 +98,23 @@ def validate_generated(
 
         stage = "execution"
         execution = _execute(runner_url, current, dataset)
-        outcome = _outcome(current, execution)
-        validation["attempts"].append({"outcome": outcome, "execution": execution})
+        attempt, needs_repair = _evaluate_attempt(current, execution)
+        validation["attempts"].append(attempt)
 
-        if outcome in REPAIRABLE or outcome == "invalid_metrics":
+        if needs_repair:
             stage = "writer_repair"
             revised = agent.revise_after_execution(
-                current, dataset, {**execution, "validation_outcome": outcome},
+                current, dataset, {**execution, "validation_outcome": attempt["outcome"]},
+                evaluation_report=attempt.get("evaluation_report"),
             )
             validation["revised_run_id"] = revised["run_id"]
             stage = "execution"
             execution = _execute(runner_url, revised, dataset)
-            outcome = _outcome(revised, execution)
-            validation["attempts"].append({"outcome": outcome, "execution": execution})
+            attempt, _ = _evaluate_attempt(revised, execution)
+            validation["attempts"].append(attempt)
             code_result["generated"] = revised
 
-        validation["status"] = outcome
+        validation["status"] = attempt["outcome"]
     except Exception as exc:
         logger.exception("Agent 4 validation failed at %s run_id=%s", stage, current["run_id"])
         validation.update(status="error", stage=stage, message=str(exc))

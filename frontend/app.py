@@ -162,6 +162,12 @@ if result:
                     for attempt in validation["attempts"]:
                         execution = attempt["execution"]
                         st.write(f"Run {execution['run_id']} · {attempt['outcome']}")
+                        if report := attempt.get("evaluation_report"):
+                            st.write(f"Evaluator: {report['verdict']} · {report['reason']}")
+                            for suggestion in report.get("suggestions", []):
+                                st.write(f"- {suggestion}")
+                        elif attempt.get("evaluation_error"):
+                            st.warning("Evaluator unavailable. Showing Runner checks.")
                         if execution.get("metrics_raw") is not None:
                             st.json(execution["metrics_raw"])
                         if attempt["outcome"] == "invalid_metrics":

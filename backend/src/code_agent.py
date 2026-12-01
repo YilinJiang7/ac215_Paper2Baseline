@@ -375,6 +375,7 @@ Only return resource names that are actually available for that paper.
 
     def revise_after_execution(
         self, original: dict[str, Any], dataset: dict[str, Any], execution: dict[str, Any],
+        *, evaluation_report: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         source = GENERATED_DIR / original["run_id"]
         purpose = original["experiment_purpose"]
@@ -398,6 +399,7 @@ Only return resource names that are actually available for that paper.
                 "paper_evidence": self._evidence([get_manifest(pid) for pid in paper_ids], selected),
                 "dataset_card": dataset,
                 "execution_result": execution,
+                "evaluation_report": evaluation_report,
             }, ensure_ascii=False),
             temperature=0.2,
         )

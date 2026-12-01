@@ -13,6 +13,7 @@ from test_code_agent import bundle, review
 @pytest.mark.parametrize(("first_status", "second_status", "expected"), [
     ("succeeded", None, "succeeded"),
     ("failed", "succeeded", "succeeded"),
+    ("suspicious", "suspicious", "suspicious"),
     ("invalid_metrics", "failed", "failed"),
     ("failed", "invalid_repair", "error"),
     ("invalid_metrics", "metrics_downgrade", "error"),
@@ -22,7 +23,7 @@ from test_code_agent import bundle, review
 def test_pipeline_evaluates_at_most_twice(
     client, data_root, monkeypatch, first_status, second_status, expected,
 ):
-    from src import main
+    from src import main, result_evaluator
 
     write_skill(data_root, "p1", {"method": "Paper method"})
     monkeypatch.setenv("DATASET_AGENT_URL", "http://dataset")
@@ -45,6 +46,13 @@ def test_pipeline_evaluates_at_most_twice(
     ])
     monkeypatch.setattr(main, "LLMClient", lambda: llm)
 
+    judge = FakeLLM([
+        {"verdict": "suspicious", "reason": "Accuracy is close to baseline.",
+         "suggestions": ["Check label mapping."]},
+        {"verdict": "suspicious", "reason": "Accuracy is still close to baseline."},
+    ])
+    monkeypatch.setattr(result_evaluator, "LLMClient", lambda: judge)
+
     datasets = []
     executions = []
 
@@ -65,14 +73,20 @@ def test_pipeline_evaluates_at_most_twice(
         status = first_status if len(executions) == 1 else second_status
         if status == "service_error":
             return FakeResponse({}, status=503)
-        return FakeResponse({
+        execution = {
             "run_id": run_id, "execution_id": f"e{len(executions)}", "dataset_id": "same_data",
-            "status": "succeeded" if status == "invalid_metrics" else status,
+            "status": "succeeded" if status in {"invalid_metrics", "suspicious"} else status,
             "spec": {"command": ["python", "main.py"]},
             "error_summary": "KeyError: label" if status == "failed" else "",
-            "metrics_raw": {"accuracy": 0.7} if status == "succeeded" else None,
+            "metrics_raw": {"accuracy": 0.51} if status == "suspicious" else
+                           {"accuracy": 0.7} if status == "succeeded" else None,
             "metrics_error": "metrics.json was not written" if status == "invalid_metrics" else "",
-        })
+        }
+        if status == "suspicious":
+            directory = data_root / "executions" / run_id / execution["execution_id"]
+            directory.mkdir(parents=True)
+            (directory / "result.json").write_text(json.dumps(execution))
+        return FakeResponse(execution)
 
     monkeypatch.setattr(main.requests, "post", post)
     response = client.post("/pipeline", data={"purpose": "Evaluate"}, files=[PDF])
@@ -80,6 +94,14 @@ def test_pipeline_evaluates_at_most_twice(
     result = response.json()["code_result"]
     validation = result["validation"]
     assert validation["status"] == expected
+    if first_status == "suspicious":
+        assert len(judge.calls) == 2
+        assert [attempt["evaluation_report"]["verdict"] for attempt in validation["attempts"]] == [
+            "suspicious", "suspicious",
+        ]
+    else:
+        assert validation["attempts"][0]["evaluation_error"]
+        assert not judge.calls
     original_id = executions[0]["run_id"]
     assert datasets == [{"run_id": original_id}]
     assert executions[0] == {"run_id": original_id, "dataset_id": "same_data", "wait": True}
@@ -97,10 +119,14 @@ def test_pipeline_evaluates_at_most_twice(
         assert repair_context["execution_result"]["execution_id"] == "e1"
         assert repair_context["execution_result"]["validation_outcome"] == first_status
         assert repair_context["execution_result"]["spec"]["command"] == ["python", "main.py"]
+        if first_status == "suspicious":
+            assert repair_context["evaluation_report"]["suggestions"] == ["Check label mapping."]
+        else:
+            assert repair_context["evaluation_report"] is None
         if first_status == "failed":
             assert repair_context["execution_result"]["error_summary"] == "KeyError: label"
 
-    if second_status in {"succeeded", "failed", "service_error"}:
+    if second_status in {"succeeded", "failed", "suspicious", "service_error"}:
         revised_id = validation["revised_run_id"]
         assert executions[1] == {
             "run_id": revised_id, "dataset_id": "same_data", "dataset_run_id": original_id, "wait": True,
@@ -118,7 +144,7 @@ def test_pipeline_evaluates_at_most_twice(
     else:
         assert len(executions) == 1
 
-    if second_status in {"succeeded", "failed"}:
+    if second_status in {"succeeded", "failed", "suspicious"}:
         assert len(validation["attempts"]) == 2
         assert result["generated"]["run_id"] == validation["revised_run_id"]
     else:

@@ -64,15 +64,13 @@ result as part of `POST /pipeline`. Adjust `AGENT4_REQUEST_TIMEOUT` and the
 frontend `PIPELINE_TIMEOUT` for slower runs.
 
 For a generated bundle, Agent 4 prepares one dataset and runs the bundle once.
-A runtime, dependency, entry-spec, timeout, or required-metrics failure can
-trigger one Writer repair. The Writer gets the original files, paper evidence,
-dataset card and structured execution result, including actual file paths and
-column names. The revised bundle passes static checks before it goes directly
+Each completed execution goes to the Evaluator. A runtime, dependency, entry-spec, timeout, or required-metrics failure can trigger one Writer repair. For successful runs, the Evaluator can also request a repair based on the reported metrics. If evaluation fails, the backend uses the Runner checks. The Writer gets the original files, paper evidence,
+dataset card, structured execution result, and any available evaluation report, including the verdict and suggestions. The dataset card supplies actual file paths and column names. The revised bundle passes static checks before it goes directly
 to the Runner with the same dataset. The loop ends after the second execution
 or earlier if the first succeeds or a service or repair fails.
 
 The response includes `code_result.validation` with the dataset card, execution
-attempts, outcomes, and final status. The first bundle starts a new
+attempts, evaluation reports or errors, and final status. The first bundle starts a new
 `experiment_id`. The repaired bundle keeps that experiment ID and records a
 new `run_id`, its `parent_run_id`, `code_revision`, and
 `feedback_execution_id`. Both ZIPs remain downloadable by their own IDs.
