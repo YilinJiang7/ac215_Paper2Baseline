@@ -41,7 +41,7 @@ Milestone 4 adds Agent 4 in three steps: a dataset agent, a sandboxed code runne
 | Execution           | None                                            | Code runner ([runner/](runner/)): a container without credentials that installs the dependencies, runs the code with a timeout and records status, logs and metrics                          |
 | Evaluation of a run | None                                            | Evaluation step in the backend ([backend/src/result_evaluator.py](backend/src/result_evaluator.py)): a verdict, whether the numbers can be compared with the paper, and feedback for Agent 3 |
 | API                 | Four backend endpoints, two processor endpoints | Adds `POST /evaluations` on the backend; the runner and the dataset agent have their own APIs (section 8)                                                                                    |
-| Backend tests       | 30                                              | 77, covering Agent 3 revisions, the Agent 3/4 handoff and the evaluation step (section 9)                                                                                                    |
+| Backend tests       | 30                                              | 85, covering Agent 3 revisions, the Agent 3/4 handoff and the evaluation step (section 9)                                                                                                    |
 
 ## 2. System overview
 
@@ -191,12 +191,14 @@ The runner records what happened and does not judge it. The evaluation step read
 
 It reads files from the shared data folder and calls no other service:
 
-| File                                                            | Written by    | Used for                                                                       |
-| --------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------ |
-| `executions/<run_id>/<execution_id>/result.json`                | code runner   | status, error, metrics, end of the program's output, hash of the code that ran |
-| `datasets/<run_id>/<dataset_id>/dataset_card.json`              | dataset agent | where the data came from, file and column names, label counts                  |
-| `generated/<run_id>/_generation_metadata.json`                  | Agent 3       | experiment purpose, paper ids                                                  |
-| `skills/<paper_id>/references/results.json`, `experiments.json` | Agent 1       | what the paper reports, with the source quote of every fact                    |
+| File                                                            | Written by                          | Used for                                                                       |
+| --------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------ |
+| `executions/<run_id>/<execution_id>/result.json`                | code runner                         | status, error, metrics, end of the program's output, hash of the code that ran |
+| `executions/<run_id>/<execution_id>/dataset_card.json`          | dataset agent, copied by the runner | where the data came from, file and column names, label counts                  |
+| `generated/<run_id>/_generation_metadata.json`                  | Agent 3                             | experiment purpose, paper ids                                                  |
+| `skills/<paper_id>/references/results.json`, `experiments.json` | Agent 1                             | what the paper reports, with the source quote of every fact                    |
+
+The dataset card is read from the execution folder, where the runner copies it. A revised codebase gets a new `run_id`, but its dataset stays under the first run of the experiment, so `datasets/<run_id>/` of a revision is empty. Executions written before the runner made this copy fall back to `datasets/<run_id>/<dataset_id>/`.
 
 The verdict is reached in four steps. The first three are plain code.
 
@@ -462,7 +464,7 @@ The evaluation tests use real output of the two other Agent 4 services as input.
 Run the suites from the repository root; each component has its own environment:
 
 ```bash
-(cd backend         && uv sync && uv run pytest -q)    # 77 tests
+(cd backend         && uv sync && uv run pytest -q)    # 85 tests
 (cd paper_processor && uv sync && uv run pytest -q)
 (cd agent1          && uv sync && uv run pytest -q)
 (cd finetune        && uv sync && uv run pytest -q)
@@ -476,7 +478,7 @@ Coverage of the backend, with the lines that no test reaches:
 cd backend && uv run --with pytest-cov pytest -q --cov=src --cov-report=term-missing
 ```
 
-Before the Agent 3/4 handoff changes, that reported 90% of `backend/src` (600 statements), and 98% of `result_evaluator.py`. The lowest files are `github_tool.py` (47%) and `llm.py` (52%): the calls to GitHub and to the model providers are the parts that the fakes replace.
+On this branch that reports 91% of `backend/src` (821 statements), and 98% of `result_evaluator.py`. The lowest files are `github_tool.py` (47%) and `llm.py` (52%): the calls to GitHub and to the model providers are the parts that the fakes replace.
 
 | Suite                                                                              | Covers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

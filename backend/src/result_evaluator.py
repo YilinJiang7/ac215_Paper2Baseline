@@ -1,10 +1,10 @@
 """Agent 4, evaluation step: decide what one execution of the generated code means.
 
 The Code Runner executes Agent 3's code and records what happened in
-`executions/<run_id>/<execution_id>/result.json`. It does not judge. The Dataset
-Agent describes the data it prepared in `datasets/<run_id>/<dataset_id>/dataset_card.json`.
-This module reads both from the shared data folder, together with the Paper
-Skill, and writes one evaluation report:
+`executions/<run_id>/<execution_id>/result.json`. It does not judge. Next to the
+result it keeps a copy of the card that describes the data it used,
+`dataset_card.json`. This module reads both from the shared data folder,
+together with the Paper Skill, and writes one evaluation report:
 
     DATA_ROOT/evaluations/<run_id>/<execution_id>.json
 
@@ -119,7 +119,17 @@ def load_execution(run_id: str, execution_id: str | None = None) -> dict[str, An
     return result
 
 
-def load_dataset_card(run_id: str, dataset_id: str | None) -> dict[str, Any] | None:
+def load_dataset_card(run_id: str, execution_id: str, dataset_id: str | None) -> dict[str, Any] | None:
+    """The card of the dataset this execution used.
+
+    The runner copies the card into the execution folder. That copy is read first:
+    a revised codebase gets a new run_id while its dataset stays under the first
+    run of the experiment, so `datasets/<run_id>/` of a revision is empty.
+    Executions written before the runner made the copy fall back to that folder.
+    """
+    card = _read_json(skills.DATA_ROOT / "executions" / run_id / execution_id / "dataset_card.json")
+    if card is not None:
+        return card
     if not dataset_id or not ID_PATTERN.match(dataset_id):
         return None
     return _read_json(skills.DATA_ROOT / "datasets" / run_id / dataset_id / "dataset_card.json")
@@ -307,7 +317,7 @@ def evaluate_execution(run_id: str, execution_id: str | None = None,
     execution_id = str(result.get("execution_id") or execution_id)
     _check_id(execution_id, "execution_id")
     status = str(result.get("status", ""))
-    card = load_dataset_card(run_id, result.get("dataset_id"))
+    card = load_dataset_card(run_id, execution_id, result.get("dataset_id"))
     metadata = load_generation_metadata(run_id)
     dataset = dataset_summary(card)
 
