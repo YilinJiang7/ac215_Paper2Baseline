@@ -55,7 +55,7 @@ def _write_files(requirement: DataRequirement, plan: DatasetPlan, target: Path, 
         else:
             data = generate(spec, rows, settings.seed)
         if isinstance(data, pd.DataFrame):
-            write_table(data, path, spec.format)
+            write_table(data, path, spec.format, spec.delimiter, spec.header)
         else:
             write_arrays(data, path)
         infos.append(describe(spec, path, data))

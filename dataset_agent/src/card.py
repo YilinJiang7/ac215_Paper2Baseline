@@ -3,13 +3,14 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 SCHEMA_VERSION = "dataset_card_v1"
 CARD_FILE = "dataset_card.json"
 
 ColumnType = Literal["int", "float", "text", "category", "image"]
 FileFormat = Literal["csv", "jsonl", "parquet", "npz"]
+DELIMITER_NAMES = {"\\t": "\t", "tab": "\t", "comma": ",", "space": " ", "pipe": "|", "semicolon": ";"}
 Mode = Literal["paper_dataset_subset", "substitute_dataset", "synthetic", "none"]
 
 
@@ -27,7 +28,19 @@ class FileSpec(BaseModel):
     path: str  # relative to the data folder
     format: FileFormat = "csv"
     split: str = "train"
+    delimiter: str = ","  # csv only: the character between fields, e.g. "\t"
+    header: bool = True  # csv only: whether the first line holds the column names
     columns: list[ColumnSpec] = Field(default_factory=list)
+
+    @field_validator("delimiter", mode="before")
+    @classmethod
+    def _one_character(cls, value: Any) -> str:
+        if value is None or value == "":
+            return ","
+        value = DELIMITER_NAMES.get(str(value).lower(), str(value))
+        if len(value) != 1 or value in '"\r\n':
+            raise ValueError("delimiter must be one character")
+        return value
 
 
 class DataRequirement(BaseModel):
@@ -57,6 +70,8 @@ class FileInfo(BaseModel):
     path: str
     format: str
     split: str
+    delimiter: str | None = None  # csv only
+    header: bool | None = None  # csv only
     rows: int
     bytes: int
     columns: list[str]
