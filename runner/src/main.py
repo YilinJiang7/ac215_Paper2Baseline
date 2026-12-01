@@ -117,6 +117,7 @@ def get_logs(run_id: str, execution_id: str,
     """Log text from `offset`. Poll with the returned `next_offset` to follow a running program."""
     exec_dir = _execution_dir(run_id, execution_id)
     chunk = store.read_log(exec_dir, stream, offset, limit)
-    status = (store.read_status(exec_dir) or {}).get("status")
+    # result.json is written just before the final status.json, so it counts as finished too.
+    status = (store.read_result(exec_dir) or store.read_status(exec_dir) or {}).get("status")
     chunk["finished"] = status in {s.value for s in Status} - {"queued", "installing", "running"}
     return chunk
