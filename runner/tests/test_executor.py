@@ -38,6 +38,7 @@ def test_success_writes_result_metrics_and_logs(make_run, make_dataset):
     assert "done" in result.phases[1].tails["stdout"]
 
     exec_dir = _exec_dir(result)
+    assert json.loads((exec_dir / "dataset_card.json").read_text())["dataset_id"] == "ds1"
     assert json.loads((exec_dir / "result.json").read_text())["status"] == "succeeded"
     assert json.loads((exec_dir / "status.json").read_text())["status"] == "succeeded"
     assert "data files: ['dataset_card.json', 'train.csv']" in (exec_dir / "stdout.log").read_text()
