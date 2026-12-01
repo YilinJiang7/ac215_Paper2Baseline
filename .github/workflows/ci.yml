@@ -4,8 +4,9 @@
 #   lint   ruff over the whole repository (blocking rules only, see ruff.toml)
 #   test   unit and integration tests of every component, with a coverage
 #          report and a 50% coverage gate on the API and backend services
-#   build  docker build of every service image (build only, nothing is pushed;
-#          deployment belongs to Milestone 5)
+#   build  docker build of every service image (nothing is pushed; deployment
+#          belongs to Milestone 5), then a smoke test: start the image that was
+#          just built and check that its health endpoint answers
 #   ci-ok  one status that is green only when all of the jobs above passed
 #
 # No secrets are needed: every test replaces the LLM and external services
@@ -111,7 +112,7 @@ jobs:
           if-no-files-found: ignore
 
   build:
-    name: Build image (${{ matrix.name }})
+    name: Build and smoke test (${{ matrix.name }})
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -119,12 +120,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: backend,         context: backend,       dockerfile: backend/Dockerfile }
-          - { name: frontend,        context: frontend,      dockerfile: frontend/Dockerfile }
+          # port and health = where the container listens and its health endpoint.
+          - { name: backend,         context: backend,       dockerfile: backend/Dockerfile,         port: 8000, health: /health }
+          - { name: frontend,        context: frontend,      dockerfile: frontend/Dockerfile,        port: 8501, health: /_stcore/health }
           # Built from the repository root because the image also copies agent1/.
-          - { name: paper-processor, context: .,             dockerfile: paper_processor/Dockerfile }
-          - { name: runner,          context: runner,        dockerfile: runner/Dockerfile }
-          - { name: dataset-agent,   context: dataset_agent, dockerfile: dataset_agent/Dockerfile }
+          - { name: paper-processor, context: .,             dockerfile: paper_processor/Dockerfile, port: 8001, health: /health }
+          - { name: runner,          context: runner,        dockerfile: runner/Dockerfile,          port: 8002, health: /health }
+          - { name: dataset-agent,   context: dataset_agent, dockerfile: dataset_agent/Dockerfile,   port: 8003, health: /health }
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4.4.1
@@ -136,9 +138,36 @@ jobs:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
           push: false
+          # Load the image into the local docker daemon so the next step can run it.
+          load: true
           tags: paper2baseline-${{ matrix.name }}:ci
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+      # Smoke test: only checks that the container starts and answers its health
+      # endpoint. It needs no credentials because the services create their model
+      # clients when a request arrives, not at startup.
+      - name: Smoke test
+        if: hashFiles(matrix.dockerfile) != ''
+        run: |
+          docker run -d --name smoke -p ${{ matrix.port }}:${{ matrix.port }} paper2baseline-${{ matrix.name }}:ci
+          url="http://localhost:${{ matrix.port }}${{ matrix.health }}"
+          for i in $(seq 1 60); do
+            if [ "$(docker inspect -f '{{.State.Running}}' smoke)" != "true" ]; then
+              echo "The container stopped before it became healthy."
+              docker logs smoke
+              exit 1
+            fi
+            if curl --fail --silent "$url"; then
+              echo
+              echo "Healthy after ${i}s: $url"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "No healthy answer from $url within 60s."
+          docker logs smoke
+          exit 1
 
   ci-ok:
     name: CI result
