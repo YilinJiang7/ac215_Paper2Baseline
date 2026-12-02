@@ -61,7 +61,7 @@ generated/<run_id>/        code + _generation_metadata.json
     │
     ▼  Agent 4
 dataset-agent (:8003)      small dataset + dataset card   → datasets/<run_id>/<dataset_id>/
-code-runner   (:8002)      runs the code in a sandbox     → executions/<run_id>/<execution_id>/
+runner        (:8002)      runs the code in a sandbox     → executions/<run_id>/<execution_id>/
     │
     ├── repairable failure → Writer repairs once → Runner reuses the same dataset
     ▼
@@ -79,7 +79,7 @@ Services:
 | `paper-processor` | [paper_processor/](paper_processor/) + [agent1/](agent1/) | Runs Agent 1 and writes Paper Skills to `/data/skills/<paper_id>/`           |
 | `agent-backend`   | [backend/](backend/)                                      | Agents 2 and 3, GitHub tool, LLM client, Agent 4 evaluation, API             |
 | `dataset-agent`   | [dataset_agent/](dataset_agent/)                          | Agent 4: prepares a small dataset for a generated codebase                   |
-| `code-runner`     | [runner/](runner/)                                        | Agent 4: executes the generated code; has no model access and no credentials |
+| `runner`         | [runner/](runner/)                                        | Agent 4: executes the generated code; has no model access and no credentials |
 | `frontend`        | [frontend/](frontend/)                                    | Streamlit UI                                                                 |
 
 Services share artifacts through the `/data` volume (`DATA_ROOT`). The dataset and execution APIs also return structured results to the backend for validation and repair:
@@ -89,7 +89,7 @@ Services share artifacts through the `/data` volume (`DATA_ROOT`). The dataset a
 | `skills/<paper_id>/`                       | paper-processor | Paper Skill: manifest and one reference file per section  |
 | `generated/<run_id>/`                      | Agent 3         | generated code, writer draft, review, generation metadata |
 | `datasets/<run_id>/<dataset_id>/`          | dataset-agent   | data files and `dataset_card.json`                        |
-| `executions/<run_id>/<execution_id>/`      | code-runner     | `result.json`, logs, files the program created            |
+| `executions/<run_id>/<execution_id>/`      | runner          | `result.json`, logs, files the program created            |
 | `evaluations/<run_id>/<execution_id>.json` | agent-backend   | evaluation report                                         |
 
 Offline components: [finetune_data/](finetune_data/) (dataset), [finetune/](finetune/) (labelling, tuning, evaluation), [pipeline/](pipeline/) (Vertex AI Pipeline).
@@ -401,12 +401,13 @@ The backend is a FastAPI service. Interactive documentation is generated from th
 | `GET`  | `/health`                      | backend `:8000`       | Liveness check → `{"status":"ok"}`                                                                                                 |
 | `GET`  | `/skills`                      | backend               | Manifests of all Paper Skills on disk                                                                                              |
 | `POST` | `/pipeline`                    | backend               | Run Agents 1 → 2 → 3 on uploaded PDFs and validate generated bundles when Agent 4 is configured                                    |
+| `POST` | `/pipeline/stream`             | backend               | Frontend pipeline with multipart `purpose` and PDF `files`; NDJSON progress, heartbeats and a terminal result or error (`application/x-ndjson`) |
 | `GET`  | `/generated/{run_id}/download` | backend               | ZIP of a generated codebase                                                                                                        |
 | `POST` | `/evaluations`                 | backend               | Agent 4: evaluate one finished execution (new in Milestone 4)                                                                      |
 | `GET`  | `/health`                      | processor `:8001`     | Liveness + current `pipeline_version`                                                                                              |
 | `POST` | `/process`                     | processor             | Run Agent 1 on one PDF (called by the backend)                                                                                     |
 | `POST` | `/datasets`                    | dataset agent `:8003` | Agent 4: prepare a dataset for a run, see [dataset_agent/README.md](dataset_agent/README.md)                                       |
-| `POST` | `/executions`                  | code runner `:8002`   | Agent 4: start an execution; status, result and logs are read with `GET /executions/...`, see [runner/README.md](runner/README.md) |
+| `POST` | `/executions`                  | `runner` `:8002`      | Agent 4: start an execution; status, result and logs are read with `GET /executions/...`, see [runner/README.md](runner/README.md) |
 
 ### `POST /pipeline`
 
