@@ -16,8 +16,19 @@ TERMINAL = REPAIRABLE | {"succeeded", "error"}
 
 
 def _post(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+    headers = {}
+    if os.getenv("AGENT4_GOOGLE_AUTH", "").lower() == "true":
+        from urllib.parse import urlsplit
+
+        from google.auth.transport.requests import Request
+        from google.oauth2.id_token import fetch_id_token
+
+        target = urlsplit(url)
+        audience = f"{target.scheme}://{target.netloc}"
+        headers["Authorization"] = f"Bearer {fetch_id_token(Request(), audience)}"
     response = requests.post(
-        url, json=payload, timeout=(10, float(os.getenv("AGENT4_REQUEST_TIMEOUT", "1200")))
+        url, json=payload, headers=headers,
+        timeout=(10, float(os.getenv("AGENT4_REQUEST_TIMEOUT", "1200")))
     )
     response.raise_for_status()
     data = response.json()
@@ -77,8 +88,9 @@ def _evaluate_attempt(artifact: dict[str, Any], execution: dict[str, Any]) -> tu
 
 
 def validate_generated(
-    agent: CodeAgent, code_result: dict[str, Any], dataset_url: str, runner_url: str,
+    agent: CodeAgent, code_result: dict[str, Any], dataset_url: str, runner_url: str, *, progress=None,
 ) -> None:
+    emit = progress or (lambda *args: None)
     current = code_result["generated"]
     validation = {"attempts": []}
     code_result["validation"] = validation
@@ -91,30 +103,43 @@ def validate_generated(
             raise ValueError("Generated bundle contains a precomputed metrics.json")
 
         stage = "dataset"
+        emit("dataset", "running", "Preparing a small dataset matched to the code")
         dataset = _post(f"{dataset_url}/datasets", {"run_id": current["run_id"]})
         if dataset.get("run_id") != current["run_id"] or not dataset.get("dataset_id") or not dataset.get("mode"):
             raise ValueError("Dataset Agent returned a card that does not match the generated run")
         validation["dataset"] = dataset
+        emit("dataset", "done", f"Dataset preparation completed ({dataset['mode']})")
 
         stage = "execution"
+        emit("execution", "running", "Installing dependencies and executing the original code")
         execution = _execute(runner_url, current, dataset)
+        emit("execution", "done", f"Original execution finished: {execution['status']}")
+        emit("evaluation", "running", "Evaluating actual metrics")
         attempt, needs_repair = _evaluate_attempt(current, execution)
         validation["attempts"].append(attempt)
+        emit("evaluation", "done", f"Evaluation finished: {attempt['outcome']}")
 
         if needs_repair:
             stage = "writer_repair"
+            emit("repair", "running", "Repairing code from execution and evaluator feedback")
             revised = agent.revise_after_execution(
                 current, dataset, {**execution, "validation_outcome": attempt["outcome"]},
                 evaluation_report=attempt.get("evaluation_report"),
             )
             validation["revised_run_id"] = revised["run_id"]
+            emit("repair", "done", "Repaired code saved with a new run ID")
             stage = "execution"
+            emit("reexecution", "running", "Installing dependencies and executing repaired code")
             execution = _execute(runner_url, revised, dataset)
+            emit("reexecution", "done", f"Repaired execution finished: {execution['status']}")
+            emit("reevaluation", "running", "Evaluating repaired results")
             attempt, _ = _evaluate_attempt(revised, execution)
             validation["attempts"].append(attempt)
+            emit("reevaluation", "done", f"Re-evaluation finished: {attempt['outcome']}")
             code_result["generated"] = revised
 
         validation["status"] = attempt["outcome"]
     except Exception as exc:
         logger.exception("Agent 4 validation failed at %s run_id=%s", stage, current["run_id"])
         validation.update(status="error", stage=stage, message=str(exc))
+        emit(stage if stage != "writer_repair" else "repair", "error", f"Validation stopped at {stage}: {exc}")

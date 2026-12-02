@@ -108,6 +108,7 @@ def _github_candidates_from_paper(manifest: dict[str, Any]) -> list[dict[str, An
 class CodeAgent:
     def __init__(self, llm: LLMClient) -> None:
         self.llm = llm
+        self.progress = lambda *args: None
 
     def _build_queries(self, manifest: dict[str, Any]) -> list[str]:
         title = manifest.get("title", "").strip()
@@ -290,6 +291,7 @@ Only return resource names that are actually available for that paper.
         purpose: str,
         manifests: list[dict[str, Any]],
     ) -> dict[str, Any]:
+        self.progress("writer", "running", "Generating the initial codebase")
         selected = self.select_generation_resources(purpose, manifests)
         evidence = self._evidence(manifests, selected)
         user = json.dumps(
@@ -303,10 +305,12 @@ Only return resource names that are actually available for that paper.
         draft = self.llm.json(
             _prompt("code_writer_v1") + "\n\n" + artifact_prompt, user, temperature=0.2
         )
+        self.progress("writer", "done", "Initial code drafted")
         result = draft
         changes = []
         rounds = []
         for revision in range(MAX_WRITER_REVISIONS + 1):
+            self.progress("reviewer", "running", f"Reviewing code (round {revision + 1})")
             final_files, artifact, entry_command, artifact_errors, syntax_errors = _check_bundle(result)
             review_selected = self.select_generation_resources(purpose, manifests, draft=result)
             review_evidence = self._evidence(manifests, review_selected)
@@ -327,6 +331,7 @@ Only return resource names that are actually available for that paper.
                 ):
                     raise ValueError("Reviewer must return issues and blockers as lists of strings")
 
+            self.progress("reviewer", "done", f"Review round {revision + 1} completed")
             rounds.append({
                 "revision": revision,
                 "issues": feedback["issues"],
@@ -347,11 +352,13 @@ Only return resource names that are actually available for that paper.
                 "review_evidence": review_evidence,
                 "feedback": rounds[-1],
             }
+            self.progress("writer", "running", f"Revising code from reviewer feedback (round {revision + 1})")
             result = self.llm.json(
                 _prompt("code_writer_revision_v1") + "\n\n" + artifact_prompt,
                 json.dumps(revision_context, ensure_ascii=False),
                 temperature=0.2,
             )
+            self.progress("writer", "done", "Reviewer feedback revision drafted")
             changes.extend(_writer_changes(result))
 
         unresolved = feedback["issues"] + feedback["blockers"]
@@ -489,9 +496,11 @@ Only return resource names that are actually available for that paper.
         paper_ids: list[str],
     ) -> dict[str, Any]:
         manifests = [get_manifest(pid) for pid in paper_ids]
+        self.progress("search", "running", "Searching and assessing existing repositories")
         candidates = self.discover_repositories(manifests)
         ranked = self.rank_repositories(purpose, manifests, candidates)
 
+        self.progress("search", "done", "Repository search completed")
         if ranked["suitable"]:
             return {
                 "mode": "existing_repository",

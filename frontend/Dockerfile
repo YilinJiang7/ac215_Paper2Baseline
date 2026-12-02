@@ -6,7 +6,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
 
-COPY app.py .
+COPY app.py agent4_ui.py progress_ui.py ./
 ENV PATH="/app/.venv/bin:$PATH"
 
 EXPOSE 8501

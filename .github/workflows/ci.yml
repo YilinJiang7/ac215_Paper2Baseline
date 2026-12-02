@@ -111,6 +111,23 @@ jobs:
             ${{ matrix.dir }}/junit.xml
           if-no-files-found: ignore
 
+  frontend-test:
+    name: Frontend rendering regressions
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: uv sync --frozen
+      - name: Test frontend states and interactions
+        working-directory: frontend
+        run: uv run python -m unittest discover -s tests -v
+
   build:
     name: Build and smoke test (${{ matrix.name }})
     needs: test
@@ -171,7 +188,7 @@ jobs:
 
   ci-ok:
     name: CI result
-    needs: [lint, test, build]
+    needs: [lint, test, frontend-test, build]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -180,6 +197,7 @@ jobs:
           LINT: ${{ needs.lint.result }}
           TEST: ${{ needs.test.result }}
           BUILD: ${{ needs.build.result }}
+          FRONTEND: ${{ needs.frontend-test.result }}
         run: |
           echo "lint=$LINT test=$TEST build=$BUILD"
-          [ "$LINT" = "success" ] && [ "$TEST" = "success" ] && [ "$BUILD" = "success" ]
+          [ "$LINT" = "success" ] && [ "$TEST" = "success" ] && [ "$BUILD" = "success" ] && [ "$FRONTEND" = "success" ]

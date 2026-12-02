@@ -285,7 +285,54 @@ All fields are described in [docs/agent4_evaluation.md](docs/agent4_evaluation.m
 
 ## 7. Frontend
 
+The Streamlit frontend accepts PDFs and an experiment purpose, then calls
+`POST /pipeline`. Results have four tabs: Paper Skills, Relevance, Code & download,
+and Run & evaluation. The latter separates program exit status from the
+Evaluator verdict, shows the prepared dataset's files and columns, and preserves
+both original and repaired attempts with their separate run IDs.
+
+Each attempt includes metrics, evaluation suggestions, comparability, and
+installation/stdout/stderr excerpts returned by the Runner (up to the last
+4,000 bytes per stream). Full server logs are not fetched through the browser.
+Dataset cards, evaluation reports, execution records and the validation bundle
+can be downloaded as JSON. Missing evaluations and failed repairs are shown
+explicitly, rather than counted as approval. The frontend uses `POST /pipeline/stream` to show real stage changes and
+10-second connection heartbeats during the active request. The progress bar
+counts four main stages (including skipped stages), not elapsed-time completion
+or model quality. Code generation, review, dataset preparation, execution,
+evaluation and repair have separate status messages. An older backend without
+the streaming route falls back to `/pipeline` with an explicit notice that live
+progress is unavailable. An interrupted stream is not automatically retried,
+to avoid starting a duplicate experiment.
+
+Agents 2 and 3 retry an unreadable model JSON response at most twice (three
+attempts total), preserving the original request and strengthening the JSON
+format instruction. The UI shows format retries and recovery. A UTF-8 BOM or
+a Markdown fence enclosing the complete JSON object is removed before parsing;
+empty, truncated, and non-object responses are rejected. Logs record response
+length, finish/block reasons and token counts, without recording response text.
+Transport and authentication errors are not retried as JSON format failures.
+
+Frontend rendering regressions run in CI with Streamlit AppTest. To run locally:
+
+```bash
+cd frontend
+uv sync --frozen
+uv run python -m unittest discover -s tests -v
+```
+
+These tests cover rendering and interactions; they do not replace browser E2E
+testing against the full application stack.
+
 ## 8. API
+
+`POST /pipeline/stream` accepts the same multipart input as `/pipeline` and
+returns newline-delimited JSON (`application/x-ndjson`). Events are `progress`
+(`stage`, `state`, `message`), `heartbeat`, and one terminal `result` or `error`.
+Input errors return HTTP 400/422 before streaming; errors after the stream starts
+are represented by terminal error events. The existing `/pipeline` JSON API
+remains compatible. A disconnected stream stops future stages when its next
+progress callback is reached; an in-flight external call may still finish.
 
 The backend is a FastAPI service. Interactive documentation is generated from the code at `/docs` (Swagger UI) and `/openapi.json`, locally at http://localhost:8000/docs and on Cloud Run at https://backend-62fjn5gcrq-uc.a.run.app/docs. The paper processor, the code runner and the dataset agent are FastAPI services too, with the same pages on their own ports.
 
@@ -631,7 +678,51 @@ Why these settings:
 - **Access.** The services are deployed with `--no-allow-unauthenticated` and then opened with an `allUsers` invoker binding, because the frontend calls the backend without an identity token. Anyone with the URL can therefore run the pipeline, which spends the project's Vertex AI quota.
 - **Secrets.** The only secret is `GITHUB_TOKEN`, which Agent 3 sends with its GitHub repository search to get the authenticated rate limit (30 instead of 10 searches per minute). It is a fine-grained token with read-only access to public repositories, stored in **Secret Manager** as `github-token`; the runtime service account has `roles/secretmanager.secretAccessor` on it, and the backend reads it with `--set-secrets=GITHUB_TOKEN=github-token:latest`. No secret is stored in the repository or in an image. Gemini needs no key, because Vertex AI is called as the service account.
 
-### First deployment
+### Milestone 4 Cloud Run update
+
+The five services are `paper-processor`, `backend`, `frontend`, `dataset-agent`,
+and `runner`. The new Agent 4 services require authenticated requests. The backend
+uses `AGENT4_GOOGLE_AUTH=true` to obtain an ID token for each target service and
+has `roles/run.invoker` on those two services.
+
+The Runner uses a separate `paper2baseline-runner` service account with
+`roles/storage.objectUser` on the **managed folder**
+`gs://paper2baseline-data-2026/runtime/`, rather than on the whole bucket.
+Its volume mounts only `runtime/` at `/data`, with `DATA_ROOT=/data`.
+It has no Vertex AI or Secret Manager role. Other services retain their existing
+`/data/runtime` paths. The dataset and backend services enable
+`rename-dir-limit=10000` on their Cloud Storage volumes so they can publish
+completed dataset and generated-code directories.
+Directory renames on this flat bucket are not atomic; consumers use the dataset
+only after its preparation request completes.
+
+[deploy-ms4.sh](deploy-ms4.sh) records the deployment commands and backs up the
+three existing service configurations before updating them. It expects the
+processor, runner and dataset images tagged `ms4-3222269`, backend image
+`ms4-json-recovery-v1`, and frontend image `ms4-workspace-v1` in
+the project's Artifact Registry. Run it from the repository root in Cloud Shell
+after building those images. Backend and frontend request timeouts are 3600s.
+
+Cloud validation returned HTTP 200 for a real TD3 paper through generation,
+execution, evaluation, one repair and re-execution. Both programs exited
+successfully, but both evaluations were `suspicious` because the learned policy
+underperformed its random baseline. This verifies the application flow, not
+scientific reproduction quality. The final generated run is `a2a214f77a60`.
+
+After deploying `ms4-json-recovery-v1`, an AdaNAG small-scale logistic regression
+validation completed through the live streaming API in 312 seconds (run
+`c7d3da6ec44f`). Execution succeeded and the Evaluator returned `ok`, with test
+accuracy 0.766 versus a majority baseline of 0.506. Both splits contained 500
+synthetic examples with columns `x1`, `x2`, `x3`, `x4`, and `label`. The report
+marks the result `not_comparable` to the paper's original experiments.
+
+The permission check also verified that the Runner cannot read the training
+manifest under `datasets/finetune-v1/` (HTTP 403). Records are stored under
+`runtime/deployment_checks/ms4-3222269/` in the existing bucket.
+
+![Milestone 4 services](docs/images/cloud-run-ms4-services.jpg)
+
+### First deployment (Milestone 3 reference)
 
 Build the three images first (commands under _Redeploy_ below). Store the GitHub token once: in the console, Secret Manager → create secret `github-token` → paste the token as the secret value. Then grant access and deploy in dependency order, from Cloud Shell:
 

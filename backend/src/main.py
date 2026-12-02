@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
+import threading
 import os
 import re
 from typing import Any
 
 import requests
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
@@ -53,28 +56,28 @@ def skills() -> list[dict[str, Any]]:
     return list_manifests()
 
 
-@app.post("/pipeline")
-async def pipeline(
-    purpose: str = Form(...),
-    files: list[UploadFile] = File(...),
-) -> dict[str, Any]:
+async def read_pipeline_uploads(purpose: str, files: list[UploadFile]):
     if not purpose.strip():
         raise HTTPException(status_code=400, detail="Experiment purpose is required.")
     if not files:
         raise HTTPException(status_code=400, detail="At least one paper is required.")
+    return [(upload.filename or "paper.pdf", await upload.read()) for upload in files]
 
+
+def run_pipeline(purpose: str, uploads: list[tuple[str, bytes]], progress=None) -> dict[str, Any]:
+    emit = progress or (lambda *args: None)
     manifests = []
 
     # Agent 1 service: PDF -> Paper Skill
-    for upload in files:
-        content = await upload.read()
-        logger.info("Sending %s to Paper Processor", upload.filename)
+    for index, (filename, content) in enumerate(uploads, 1):
+        emit("papers", "running", f"Reading paper {index}/{len(uploads)}: {filename}")
+        logger.info("Sending %s to Paper Processor", filename)
         try:
             response = requests.post(
                 f"{PROCESSOR_URL}/process",
                 files={
                     "file": (
-                        upload.filename or "paper.pdf",
+                        filename,
                         content,
                         "application/pdf",
                     )
@@ -86,15 +89,18 @@ async def pipeline(
             detail = getattr(getattr(exc, "response", None), "text", str(exc))
             raise HTTPException(
                 status_code=502,
-                detail=f"Paper processing failed for {upload.filename}: {detail}",
+                detail=f"Paper processing failed for {filename}: {detail}",
             ) from exc
         manifests.append(response.json())
 
+    emit("papers", "done", f"Processed {len(manifests)} paper(s)")
     paper_ids = [m["paper_id"] for m in manifests]
+    emit("matching", "running", "Matching methods to your experiment")
 
     # Agent 2: purpose matching with selective skill-resource loading.
     try:
         llm = LLMClient()
+        llm.progress = emit
         matcher = PurposeMatchingAgent(llm)
         matches = matcher.run(purpose, paper_ids)
     except Exception as exc:
@@ -107,20 +113,32 @@ async def pipeline(
         if item["decision"] in {"relevant", "partially_relevant"}
     ]
 
+    emit("matching", "done", f"Selected {len(selected_ids)} relevant paper(s)")
+
     # Agent 3: GitHub search first; generate only when no suitable repo is found.
     code_result = None
     if selected_ids:
         try:
+            emit("code", "running", "Finding or generating a reviewed implementation")
             agent = CodeAgent(llm)
+            agent.progress = emit
             code_result = agent.run(purpose, selected_ids)
         except Exception as exc:
             logger.exception("Code agent failed")
             raise HTTPException(status_code=500, detail=f"Code agent failed: {exc}") from exc
 
+        emit("code", "done", "Code selection or generation completed")
         dataset_url = os.getenv("DATASET_AGENT_URL", "").rstrip("/")
         runner_url = os.getenv("RUNNER_URL", "").rstrip("/")
         if code_result.get("mode") == "generated_codebase" and dataset_url and runner_url:
-            await run_in_threadpool(validate_generated, agent, code_result, dataset_url, runner_url)
+            emit("validation", "running", "Validating generated code")
+            validate_generated(agent, code_result, dataset_url, runner_url, progress=emit)
+            emit("validation", "done", f"Validation finished: {code_result['validation'].get('status', 'unknown')}")
+        else:
+            emit("validation", "skipped", "Repository recommendation only" if code_result.get("mode") == "existing_repository" else "Agent 4 services are not configured")
+    else:
+        emit("code", "skipped", "No relevant paper selected")
+        emit("validation", "skipped", "No generated code to validate")
 
     return {
         "experiment_purpose": purpose,
@@ -129,6 +147,59 @@ async def pipeline(
         "selected_paper_ids": selected_ids,
         "code_result": code_result,
     }
+
+
+@app.post("/pipeline")
+async def pipeline(purpose: str = Form(...), files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    uploads = await read_pipeline_uploads(purpose, files)
+    return await run_in_threadpool(run_pipeline, purpose, uploads)
+
+
+@app.post("/pipeline/stream")
+async def pipeline_stream(purpose: str = Form(...), files: list[UploadFile] = File(...)):
+    """NDJSON progress with heartbeats and exactly one terminal result or error."""
+    uploads = await read_pipeline_uploads(purpose, files)
+
+    async def events():
+        loop = asyncio.get_running_loop()
+        queue = asyncio.Queue()
+        disconnected = threading.Event()
+
+        def publish(event):
+            if not disconnected.is_set():
+                loop.call_soon_threadsafe(queue.put_nowait, event)
+
+        def progress(stage, state, message):
+            if disconnected.is_set():
+                raise RuntimeError("Progress client disconnected; stopping before the next stage")
+            publish({"type": "progress", "stage": stage, "state": state, "message": message})
+
+        def work():
+            try:
+                publish({"type": "result", "result": run_pipeline(purpose, uploads, progress)})
+            except HTTPException as exc:
+                publish({"type": "error", "status_code": exc.status_code, "message": str(exc.detail)})
+            except Exception:
+                logger.exception("Streaming pipeline failed")
+                publish({"type": "error", "status_code": 500, "message": "Pipeline failed; see backend logs."})
+
+        task = asyncio.create_task(run_in_threadpool(work))
+        try:
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=10)
+                except asyncio.TimeoutError:
+                    event = {"type": "heartbeat"}
+                yield json.dumps(event, ensure_ascii=False) + "\n"
+                if event["type"] in {"result", "error"}:
+                    break
+        finally:
+            disconnected.set()
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    return StreamingResponse(events(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
 
 
 @app.get("/generated/{run_id}/download")
