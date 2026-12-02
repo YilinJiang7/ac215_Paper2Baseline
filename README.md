@@ -8,7 +8,7 @@ Milestone 4 adds Agent 4 in three steps: a dataset agent, a sandboxed code runne
 
 | Member        | Main responsibility                                                                                       |
 | ------------- | --------------------------------------------------------------------------------------------------------- |
-| Hezi Jiang    | Upgrade Agent 3, Agent 3: executable output (entry command, dependencies), revision from Agent 4 feedback |
+| Hezi Jiang    | Upgrade Agent 3: executable output (entry command, dependencies), revision from Agent 4 feedback |
 | Ylesia Wu     | Agent 4: dataset agent and code runner                                                                    |
 | Yilin Jiang   | Agent 4: evaluation step, `POST /evaluations`, evaluation tests                                           |
 | Tong Zhou     | CI: tests, lint, container builds, coverage; API tests; browser end-to-end tests                          |
@@ -41,7 +41,7 @@ Milestone 4 adds Agent 4 in three steps: a dataset agent, a sandboxed code runne
 | Execution           | None                                            | Code runner ([runner/](runner/)): a container without credentials that installs the dependencies, runs the code with a timeout and records status, logs and metrics                          |
 | Evaluation of a run | None                                            | Evaluation step in the backend ([backend/src/result_evaluator.py](backend/src/result_evaluator.py)): a verdict, whether the numbers can be compared with the paper, and feedback for Agent 3 |
 | API                 | Four backend endpoints, two processor endpoints | Adds `POST /evaluations` on the backend; the runner and the dataset agent have their own APIs (section 8)                                                                                    |
-| Backend tests       | 30                                              | 88, covering Agent 3 revisions, the Agent 3/4 handoff and the evaluation step (section 9)                                                                                                    |
+| Backend tests       | 30                                              | Unit and integration suites for Agent 3/4, evaluation, streaming and JSON recovery; current counts in CI (section 9)                                                                                                    |
 
 ## 2. System overview
 
@@ -119,6 +119,23 @@ GCP resources (project `paper2baseline`):
 
 ## 3. Application design
 
+The application has five services: Streamlit frontend, FastAPI backend, Paper
+Processor, Dataset Agent and Runner. Agents 2 and 3 and the Agent 4 Evaluator
+share the backend; Agent 4 also includes dataset preparation and execution.
+Service boundaries, technologies, artifact contracts, data-flow and runtime
+sequence diagrams are documented in [the Milestone 4 architecture document](docs/ARCHITECTURE.md).
+
+The primary flow is: enter an experiment purpose → upload PDFs → follow live
+progress → inspect Paper Skills and relevance → obtain a repository recommendation
+or generated code → inspect execution, metrics and evaluation. An existing
+repository is recommended without being executed. Generated code can be repaired
+once from actual dataset, execution and evaluation feedback.
+
+The interface provides four result tabs, code/JSON downloads, visible loading,
+empty/error states and a New experiment action. Execution success, evaluation
+approval and comparability to the paper are shown separately. The architecture
+document includes an implemented UI wireframe and the state-by-state user flow.
+
 ## 4. Setup and local run
 
 Requirements: Docker Desktop (Compose v2) and the [gcloud CLI](https://cloud.google.com/sdk/docs/install). No API keys: every model call goes to Vertex AI with your Google credentials.
@@ -127,15 +144,30 @@ Requirements: Docker Desktop (Compose v2) and the [gcloud CLI](https://cloud.goo
 git clone --branch milestone4 https://github.com/YilinJiang7/ac215_Paper2Baseline.git
 cd ac215_Paper2Baseline
 
-gcloud auth login
-gcloud auth application-default login        # tick every permission box in the browser
 gcloud config set project paper2baseline
+gcloud auth application-default login         # one-time local Google authorization
+gcloud auth application-default set-quota-project paper2baseline
 
 cp .env.example .env                          # defaults are fine; GITHUB_TOKEN is optional
-docker compose up --build -d
+docker compose up --build -d --wait
 ```
 
-Compose mounts `~/.config/gcloud/application_default_credentials.json` read-only into the processor, backend and dataset agent containers. Check that the services are up:
+Cloud Console login does not create local credentials. The ADC sign-in above
+must use an account with access to the project and Vertex AI endpoint. ADC is
+stored outside the repository; never copy its contents into `.env` or commit it.
+Compose mounts `~/.config/gcloud/application_default_credentials.json` read-only
+into the processor, backend and dataset agent containers. Runner has no ADC mount
+and does not receive `.env`. A missing credential file fails startup rather than
+silently creating a directory at the mount source.
+
+Host ports default to frontend **8501**, backend **8000** and processor **8001**,
+bound to `127.0.0.1`. If another project uses those ports, set
+`P2B_FRONTEND_PORT`, `P2B_BACKEND_PORT` and `P2B_PROCESSOR_PORT` in `.env` before
+starting Compose. This workstation uses **8502**, **8800** and **8801**. Internal
+service URLs are unchanged. Dataset Agent and Runner are not published on host
+ports. Health checks and dependency readiness are included for all five services.
+
+Check the default-port stack (substitute the host ports you selected):
 
 ```bash
 curl --fail http://localhost:8001/health; echo    # {"status":"ok","pipeline_version":"ab12d6d79303"}
@@ -143,7 +175,31 @@ curl --fail http://localhost:8000/health; echo    # {"status":"ok"}
 curl --fail http://localhost:8501/_stcore/health  # ok
 ```
 
-Then open http://localhost:8501, enter an experiment purpose, upload PDFs and click **Generate baseline →**. `docker compose logs -f` follows the logs; `docker compose down` stops the stack and `docker compose down -v` also deletes the Paper Skills and generated code.
+Open the local frontend in the browser and upload a PDF. The frontend container
+must use `BACKEND_URL=http://agent-backend:8000`, not a Cloud Run URL. Subsequent
+starts need only `docker compose up --build -d --wait`; Google authorization and
+creating `.env` are one-time setup steps. In Google's consent flow, allow the
+requested Google Cloud access (`cloud-platform`); granting only email access does
+not produce usable ADC. To inspect the stack, use
+`docker compose ps` and `docker compose logs --tail=100`. To stop it without
+removing local artifacts, use `docker compose down` (without `--volumes`).
+
+Common setup failures:
+
+| Symptom | Resolution |
+|---|---|
+| `.env` not found | Copy `.env.example` to `.env` once |
+| ADC bind source does not exist | Complete `gcloud auth application-default login` on this laptop |
+| Port already allocated | Set the three `P2B_*_PORT` values in `.env`; preserve other running projects |
+| Vertex AI permission/quota-project error | Select a project-authorized Google account and set the ADC quota project |
+| Stack is up but the UI still points to cloud | Open the Compose frontend host port; an older standalone Streamlit process is a different application instance |
+
+Open the configured frontend port (default http://localhost:8501), enter an
+experiment purpose, upload PDFs and click **Generate baseline →**.
+`docker compose logs -f` follows the logs; `docker compose down` stops the stack
+and preserves the named-volume artifacts. See the [local five-service validation
+record](docs/LOCAL_COMPOSE_VALIDATION.md) for the laptop's actual ports, routing
+checks and browser experiment evidence.
 
 Settings in `.env` (see [.env.example](.env.example)):
 
@@ -497,7 +553,7 @@ Response (`200`): the evaluation report shown in section 6.3. The fields a calle
 
 ## 9. Tests
 
-**Tools.** pytest; FastAPI's `TestClient` (on `httpx`) for HTTP-level tests; pytest's `monkeypatch` and `tmp_path` to replace the model, GitHub and the data folder; `pytest-cov` for coverage.
+**Tools.** pytest for service/library suites; Python `unittest` and Streamlit AppTest for frontend regressions; FastAPI's `TestClient` (on `httpx`) for HTTP-level tests; pytest's `monkeypatch` and `tmp_path` to replace the model, GitHub and the data folder; `pytest-cov` for coverage.
 
 **Strategy.** No test calls a model. LLM responses are replaced by a fake that returns queued answers and records the prompts it was sent, so the suites are free, offline and give the same result every time. What we test is our own code around the model: what goes into a prompt, and what happens when the answer is wrong, incomplete or unsafe. Each test gets its own temporary `DATA_ROOT`.
 
@@ -511,12 +567,13 @@ The evaluation tests use real output of the two other Agent 4 services as input.
 Run the suites from the repository root; each component has its own environment:
 
 ```bash
-(cd backend         && uv sync && uv run pytest -q)    # 88 tests
+(cd backend         && uv sync --frozen --group dev && uv run pytest -q)
 (cd paper_processor && uv sync && uv run pytest -q)
 (cd agent1          && uv sync && uv run pytest -q)
 (cd finetune        && uv sync && uv run pytest -q)
 (cd runner          && uv sync && uv run pytest -q)
 (cd dataset_agent   && uv sync && uv run pytest -q)
+(cd frontend        && uv sync --frozen && uv run python -m unittest discover -s tests -v)
 ```
 
 Coverage of the backend, with the lines that no test reaches:
@@ -525,7 +582,7 @@ Coverage of the backend, with the lines that no test reaches:
 cd backend && uv run --with pytest-cov pytest -q --cov=src --cov-report=term-missing
 ```
 
-On this branch that reports 91% of `backend/src` (823 statements), and 98% of `result_evaluator.py`. The lowest files are `github_tool.py` (47%) and `llm.py` (52%): the calls to GitHub and to the model providers are the parts that the fakes replace.
+The current commit's CI summaries report coverage; `coverage.xml` and JUnit artifacts provide the detailed results. Backend, processor, Runner and Dataset Agent each enforce at least 50% coverage. Provider calls are faked, so coverage does not establish live provider correctness. See [the testing guide](docs/TESTING.md) for the suite map, matching CI commands and remaining gaps.
 
 | Suite                                                                              | Covers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -540,6 +597,21 @@ On this branch that reports 91% of `backend/src` (823 statements), and 98% of `r
 | [finetune/tests/](finetune/tests/)                                                 | Pipeline steps, evaluation harness, judge, test-set loader                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 ## 10. Continuous integration
+
+[GitHub Actions CI](.github/workflows/ci.yml) runs on pushes to `milestone4` and
+`main`, on pull requests and on manual dispatch. Lint precedes six pytest suites
+and a separate frontend AppTest job. The six suites publish coverage and JUnit
+artifacts; API/backend services have a 50% coverage gate. Five service images
+are then built and started individually to check their health endpoints.
+The final **CI result** succeeds only when lint, all component tests, frontend
+regressions and image checks succeed. CI does not deploy the application.
+
+The workflow uses fake model/provider responses and needs no cloud credentials.
+It does not yet automate a real browser user flow across all five services.
+The real local browser run is documented separately in the
+[Compose validation record](docs/LOCAL_COMPOSE_VALIDATION.md).
+[Test instructions and CI evidence locations](docs/TESTING.md) explain how to
+reproduce checks and inspect the results for the exact submitted commit.
 
 ## 11. Monitoring
 
@@ -646,39 +718,12 @@ Details, image build and options: [pipeline/README.md](pipeline/README.md).
 
 ## 15. Deployment on Cloud Run
 
-This is the Milestone 3 deployment of the first three services. The Agent 4 services run locally in Milestone 4; deploying the full application is part of Milestone 5.
+All five application services have been deployed and exercised on Cloud Run.
+Full cloud deployment exceeds the MS4 local deployment-ready requirement;
+the local Compose startup and browser acceptance evidence are documented in
+[the local validation report](docs/LOCAL_COMPOSE_VALIDATION.md).
 
-The system runs as three Cloud Run services in `us-central1`, one per Dockerfile, with images in Artifact Registry at `us-central1-docker.pkg.dev/paper2baseline/paper2baseline/`.
-
-| Service                     | URL                                                  | Calls                              |
-| --------------------------- | ---------------------------------------------------- | ---------------------------------- |
-| `frontend` (Streamlit)      | https://frontend-62fjn5gcrq-uc.a.run.app             | `backend`                          |
-| `backend` (FastAPI)         | https://backend-62fjn5gcrq-uc.a.run.app/docs         | `paper-processor`, Vertex AI       |
-| `paper-processor` (FastAPI) | https://paper-processor-62fjn5gcrq-uc.a.run.app/docs | Vertex AI (tuned Agent 1 endpoint) |
-
-### Configuration
-
-| Setting         | `paper-processor`                                                                                       | `backend`                                                                                                      | `frontend`    |
-| --------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------- |
-| Port            | 8001                                                                                                    | 8000                                                                                                           | 8501          |
-| Memory / CPU    | 2 GiB / 1                                                                                               | 1 GiB / 1                                                                                                      | 512 MiB / 1   |
-| Request timeout | 900 s                                                                                                   | 900 s                                                                                                          | 900 s         |
-| Concurrency     | 1                                                                                                       | 1                                                                                                              | default (80)  |
-| Instances       | 0–2                                                                                                     | 0–2                                                                                                            | 0–2           |
-| Storage         | bucket mounted at `/data`                                                                               | bucket mounted at `/data`                                                                                      | none          |
-| Environment     | `GOOGLE_CLOUD_PROJECT`, `DATA_ROOT=/data/runtime`, `AGENT1_UNIT_MODEL` (tuned endpoint from section 12) | `GOOGLE_CLOUD_PROJECT`, `DATA_ROOT=/data/runtime`, `PAPER_PROCESSOR_URL`, `GITHUB_TOKEN` (from Secret Manager) | `BACKEND_URL` |
-
-Why these settings:
-
-- **Service account.** All three run as `paper2baseline-runtime@paper2baseline.iam.gserviceaccount.com`, which has Vertex AI User and object access on the data bucket, so no credentials file is baked into an image.
-- **Timeout 900 s.** One end-to-end request took 5 min 27 s locally (section 8), above Cloud Run's 300 s default. The frontend waits up to 600 s for the backend.
-- **Concurrency 1** for the processor and backend: each pipeline request is long and memory-heavy, so an instance handles one at a time and Cloud Run adds instances (up to 2) instead.
-- **Shared storage.** Paper Skills, uploaded PDFs and generated code live in the Cloud Storage bucket `paper2baseline-data-2026`, mounted at `/data` in both the processor and the backend (Cloud Storage FUSE volume, second-generation execution environment). With `DATA_ROOT=/data/runtime`, files written by the processor are visible to the backend, and generated code can still be downloaded after an instance shuts down.
-- **Service URLs.** `PAPER_PROCESSOR_URL` and `BACKEND_URL` point to the deployed services instead of the Docker Compose service names.
-- **Access.** The services are deployed with `--no-allow-unauthenticated` and then opened with an `allUsers` invoker binding, because the frontend calls the backend without an identity token. Anyone with the URL can therefore run the pipeline, which spends the project's Vertex AI quota.
-- **Secrets.** The only secret is `GITHUB_TOKEN`, which Agent 3 sends with its GitHub repository search to get the authenticated rate limit (30 instead of 10 searches per minute). It is a fine-grained token with read-only access to public repositories, stored in **Secret Manager** as `github-token`; the runtime service account has `roles/secretmanager.secretAccessor` on it, and the backend reads it with `--set-secrets=GITHUB_TOKEN=github-token:latest`. No secret is stored in the repository or in an image. Gemini needs no key, because Vertex AI is called as the service account.
-
-### Milestone 4 Cloud Run update
+### Milestone 4 configuration and validation
 
 The five services are `paper-processor`, `backend`, `frontend`, `dataset-agent`,
 and `runner`. The new Agent 4 services require authenticated requests. The backend
@@ -722,6 +767,42 @@ manifest under `datasets/finetune-v1/` (HTTP 403). Records are stored under
 
 ![Milestone 4 services](docs/images/cloud-run-ms4-services.jpg)
 
+### Milestone 3 deployment reference
+
+The following three-service settings describe the earlier Milestone 3 deployment.
+They are retained as history; the Milestone 4 configuration above adds Agent 4
+and increases the backend/frontend timeouts.
+
+The original system ran as three Cloud Run services in `us-central1`, one per Dockerfile, with images in Artifact Registry at `us-central1-docker.pkg.dev/paper2baseline/paper2baseline/`.
+
+| Service                     | URL                                                  | Calls                              |
+| --------------------------- | ---------------------------------------------------- | ---------------------------------- |
+| `frontend` (Streamlit)      | https://frontend-62fjn5gcrq-uc.a.run.app             | `backend`                          |
+| `backend` (FastAPI)         | https://backend-62fjn5gcrq-uc.a.run.app/docs         | `paper-processor`, Vertex AI       |
+| `paper-processor` (FastAPI) | https://paper-processor-62fjn5gcrq-uc.a.run.app/docs | Vertex AI (tuned Agent 1 endpoint) |
+
+#### Original configuration
+
+| Setting         | `paper-processor`                                                                                       | `backend`                                                                                                      | `frontend`    |
+| --------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------- |
+| Port            | 8001                                                                                                    | 8000                                                                                                           | 8501          |
+| Memory / CPU    | 2 GiB / 1                                                                                               | 1 GiB / 1                                                                                                      | 512 MiB / 1   |
+| Request timeout | 900 s                                                                                                   | 900 s                                                                                                          | 900 s         |
+| Concurrency     | 1                                                                                                       | 1                                                                                                              | default (80)  |
+| Instances       | 0–2                                                                                                     | 0–2                                                                                                            | 0–2           |
+| Storage         | bucket mounted at `/data`                                                                               | bucket mounted at `/data`                                                                                      | none          |
+| Environment     | `GOOGLE_CLOUD_PROJECT`, `DATA_ROOT=/data/runtime`, `AGENT1_UNIT_MODEL` (tuned endpoint from section 12) | `GOOGLE_CLOUD_PROJECT`, `DATA_ROOT=/data/runtime`, `PAPER_PROCESSOR_URL`, `GITHUB_TOKEN` (from Secret Manager) | `BACKEND_URL` |
+
+Why these settings:
+
+- **Service account.** All three run as `paper2baseline-runtime@paper2baseline.iam.gserviceaccount.com`, which has Vertex AI User and object access on the data bucket, so no credentials file is baked into an image.
+- **Timeout 900 s.** One end-to-end request took 5 min 27 s locally (section 8), above Cloud Run's 300 s default. The frontend waits up to 600 s for the backend.
+- **Concurrency 1** for the processor and backend: each pipeline request is long and memory-heavy, so an instance handles one at a time and Cloud Run adds instances (up to 2) instead.
+- **Shared storage.** Paper Skills, uploaded PDFs and generated code live in the Cloud Storage bucket `paper2baseline-data-2026`, mounted at `/data` in both the processor and the backend (Cloud Storage FUSE volume, second-generation execution environment). With `DATA_ROOT=/data/runtime`, files written by the processor are visible to the backend, and generated code can still be downloaded after an instance shuts down.
+- **Service URLs.** `PAPER_PROCESSOR_URL` and `BACKEND_URL` point to the deployed services instead of the Docker Compose service names.
+- **Access.** The services are deployed with `--no-allow-unauthenticated` and then opened with an `allUsers` invoker binding, because the frontend calls the backend without an identity token. The new Milestone 4 Dataset Agent and Runner remain private. Anyone with the URL can therefore run the pipeline, which spends the project's Vertex AI quota.
+- **Secrets.** The only secret is `GITHUB_TOKEN`, which Agent 3 sends with its GitHub repository search to get the authenticated rate limit (30 instead of 10 searches per minute). It is a fine-grained token with read-only access to public repositories, stored in **Secret Manager** as `github-token`; the runtime service account has `roles/secretmanager.secretAccessor` on it, and the backend reads it with `--set-secrets=GITHUB_TOKEN=github-token:latest`. No secret is stored in the repository or in an image. Gemini needs no key, because Vertex AI is called as the service account.
+
 ### First deployment (Milestone 3 reference)
 
 Build the three images first (commands under _Redeploy_ below). Store the GitHub token once: in the console, Secret Manager → create secret `github-token` → paste the token as the secret value. Then grant access and deploy in dependency order, from Cloud Shell:
@@ -757,7 +838,10 @@ for s in paper-processor backend frontend; do
 done
 ```
 
-### Redeploy
+### Redeploy the original three services (Milestone 3 reference)
+
+For current Milestone 4 image tags and configuration, use `deploy-ms4.sh` as
+described above. The commands below preserve the original MS3 procedure.
 
 Run these in Cloud Shell (project `paper2baseline`). Images are built by Cloud Build, so no local Docker or gcloud install is needed.
 
@@ -841,12 +925,13 @@ The screenshot was taken with an identity token in the request; the services cur
 
 ## 17. Limitations and next steps
 
+- **Browser E2E remains manual.** Frontend AppTest and API/component tests run in CI, but a real-browser full-stack automated suite is still missing. The [local Compose run and screenshots](docs/LOCAL_COMPOSE_VALIDATION.md) are manual acceptance evidence.
 - **Evaluator fallback.** If the Evaluator fails, `/pipeline` reports the evaluation error and uses the Runner checks to decide whether to repair.
-- **The evaluation has only seen fixture programs.** Its tests and the two model checks in section 6.3 use the runner's fixture programs and a generated dataset, not yet a codebase written by Agent 3 for a real paper.
+- **Real-paper checks are small-scale.** Cloud and local runs now include Agent 3 code generated from real papers, alongside the fixture-based automated tests. The [local AdOGD browser run](docs/LOCAL_COMPOSE_VALIDATION.md) completed with execution `succeeded` and evaluation `ok`. These examples use synthetic data and do not establish benchmark reproduction or evaluator accuracy across papers.
 - **`ok` means the code appears to work.** The run is short and on a small dataset. On generated data the only reference is the floor of a predictor that ignores its input; the paper's numbers are shown for context and not compared.
 - **The plausibility check is a model judgment** and has not been measured against labelled cases.
 - **Repository reuse is judged by the model.** When the ranking call marks a GitHub candidate as suitable with confidence ≥ 0.65, Agent 3 returns it instead of generating code; on the deployed system it found the official DDIM repository (`ermongroup/ddim`, confidence 0.98), but it has not yet been evaluated on the 30 dataset papers.
 - **Agent 2 is not yet evaluated.** The "2–4 resources" range and the `v1`/`v2` judge prompts are configurable so that a hand-labelled set of paper–purpose pairs can be used to compare accuracy, tokens and latency.
 - **Bounded revisions.** The initial Writer can revise twice in response to the Reviewer. Agent 4 execution feedback can trigger one additional repair and one re-execution.
-- **Latency.** The reviewer call dominates end-to-end time (about 3 min on the sample); the request is still synchronous, so a job queue with polling is planned.
+- **Latency and recovery.** The local browser example took 6 min 13 s including generation, review and model-format recovery. Streaming provides stage events and heartbeats during the active request, but there is no durable job queue or resume API. Disconnecting can stop later stages; an in-flight external call may finish.
 - **Tuning gains are small and mixed** on a 12-unit gold set; more labelled data and a human-checked test set would make the comparison meaningful.

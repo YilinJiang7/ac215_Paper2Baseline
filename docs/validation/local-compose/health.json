@@ -1,0 +1,81 @@
+{
+  "checked_at": "2026-12-02T04:30:50.229593+00:00",
+  "services": [
+    {
+      "Service": "agent-backend",
+      "State": "running",
+      "Health": "healthy",
+      "Image": "ac215-milestone4-agent-backend"
+    },
+    {
+      "Service": "dataset-agent",
+      "State": "running",
+      "Health": "healthy",
+      "Image": "ac215-milestone4-dataset-agent"
+    },
+    {
+      "Service": "frontend",
+      "State": "running",
+      "Health": "healthy",
+      "Image": "ac215-milestone4-frontend"
+    },
+    {
+      "Service": "paper-processor",
+      "State": "running",
+      "Health": "healthy",
+      "Image": "ac215-milestone4-paper-processor"
+    },
+    {
+      "Service": "runner",
+      "State": "running",
+      "Health": "healthy",
+      "Image": "ac215-milestone4-runner"
+    }
+  ],
+  "host_health": [
+    {
+      "url": "http://127.0.0.1:8502/_stcore/health",
+      "status": 200,
+      "body": "ok"
+    },
+    {
+      "url": "http://127.0.0.1:8800/health",
+      "status": 200,
+      "body": "{\"status\":\"ok\"}"
+    },
+    {
+      "url": "http://127.0.0.1:8801/health",
+      "status": 200,
+      "body": "{\"status\":\"ok\",\"pipeline_version\":\"ab12d6d79303\"}"
+    }
+  ],
+  "frontend": {
+    "BACKEND_URL": "http://agent-backend:8000"
+  },
+  "backend": {
+    "routes": {
+      "PAPER_PROCESSOR_URL": "http://paper-processor:8001",
+      "DATASET_AGENT_URL": "http://dataset-agent:8003",
+      "RUNNER_URL": "http://runner:8002"
+    },
+    "health": {
+      "PAPER_PROCESSOR_URL": {
+        "status": "ok",
+        "pipeline_version": "ab12d6d79303"
+      },
+      "DATASET_AGENT_URL": {
+        "status": "ok"
+      },
+      "RUNNER_URL": {
+        "status": "ok"
+      }
+    },
+    "cloud_run_auth_enabled": false
+  },
+  "runner_credentials": {
+    "adc_mounted": false,
+    "google_credentials_env": false,
+    "github_token_env": false,
+    "sandbox_user": "sandbox"
+  }
+}

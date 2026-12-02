@@ -6,14 +6,15 @@ This document describes how Paper2Baseline is tested: which tools are used, whic
 
 - **No test calls a model or a cloud service.** LLM answers, the GitHub API and Vertex AI are replaced by fakes, so the suites are free, offline and give the same result every time. No credentials are needed, locally or in CI.
 - **We test our own code around the model:** what goes into a prompt, and what happens when an answer is wrong, incomplete or unsafe.
-- **Every component has its own environment.** Each folder has a `pyproject.toml`, a committed `uv.lock` and a `tests/` folder, and is tested on its own.
+- **Each tested component has its own environment.** Its `pyproject.toml`, committed `uv.lock` and `tests/` folder keep dependencies and tests separate.
 - **Cheap checks run first.** CI runs lint, then tests, then image builds and smoke tests, and stops early when an earlier step fails.
 
 ## 2. Tools
 
 | Tool | Used for |
 |---|---|
-| [pytest](https://docs.pytest.org/) | Test runner for every component |
+| [pytest](https://docs.pytest.org/) | Test runner for the six Python service/library suites |
+| Python `unittest` and Streamlit `AppTest` | Frontend rendering and session-state interactions without a browser |
 | `pytest-cov` (coverage.py) | Coverage measurement and the coverage gate |
 | FastAPI `TestClient` (on `httpx`) | HTTP-level tests of the APIs without starting a server |
 | pytest `monkeypatch`, `tmp_path` and fixtures | Replacing the model, GitHub and the data folder; one temporary `DATA_ROOT` per test |
@@ -28,26 +29,37 @@ This document describes how Paper2Baseline is tested: which tools are used, whic
 |---|---|---|
 | Unit | One function or one guard on its own: resource names the model made up are dropped, an invalid decision falls back, unsafe file paths are rejected, metrics are flattened | `backend/tests/test_purpose_agent.py`, `test_code_agent.py`, `test_llm.py`; `agent1/tests/`; `finetune/tests/`; `runner/tests/test_spec.py` and others |
 | Integration | A request through the HTTP API with the code behind it running against files on disk: status codes, the ZIP download, the evaluation endpoint | `backend/tests/test_api.py`, `test_result_evaluator.py`; `paper_processor/tests/`; `runner/tests/test_api.py`; `dataset_agent/tests/test_api.py` |
+| Frontend regression | Result rendering, evaluation warnings, progress events, input changes and New experiment reset | `frontend/tests/test_agent4_ui.py`, `test_progress.py` |
 | Smoke | Each service image starts and answers its health endpoint | CI job "Build and smoke test" (section 6) |
+| Manual browser acceptance | PDF upload through the real frontend, local five-service pipeline, metrics and evaluation | [Local Compose validation](LOCAL_COMPOSE_VALIDATION.md), including screenshots and actual JSON records |
 
 Some tests deliberately run real code instead of fakes: the runner tests start real child processes for small hand-written programs (they need `uv` installed and are skipped otherwise), and the Agent 4 evaluation tests use real `result.json` files written by the runner (see `backend/tests/fixtures/agent4/README.md`).
 
-Not covered yet (see section 8): browser end-to-end tests, frontend tests, and tests of the services running together under Docker Compose.
+Not automated yet (see section 8): browser end-to-end tests against all services
+running together. The manual Compose run and AppTest regressions provide different
+evidence; neither is an automated full-stack browser E2E suite.
 
 ## 4. Test suites
 
-Counts and coverage are from a run of the suites on Python 3.11 and change as code is added.
+Test counts and coverage change with the code. The CI run for the submitted
+commit is the source of current results: job summaries contain coverage tables,
+and artifacts contain JUnit counts and `coverage.xml`.
 
-| Component | Tests | Coverage | Gate | What the tests cover |
-|---|---:|---:|---:|---|
-| `backend/` | 54 | 90% | 50% | `/pipeline` status codes and flow, ZIP download and path traversal, Agent 2 guards, Agent 3 writer and reviewer, LLM provider switch, Agent 4 evaluation rules and `POST /evaluations` |
-| `paper_processor/` | 5 | 94% | 50% | `/process` with a fake Agent 1: caching by `pipeline_version`, file layout, 400 and 502 handling |
-| `runner/` | 63 | 94% | 50% | Run specification, sandboxed execution, timeouts, logs, result store, API and command line |
-| `dataset_agent/` | 61 | 94% | 50% | Dataset requirement, resolving and preparing data, synthetic data, API and command line |
-| `agent1/` | 28 | 64% | none | Outline and unit cutting, merge, metadata, a full run with a fake model |
-| `finetune/` | 22 | 34% | none | Pipeline steps, evaluation harness, judge, test-set loader |
+| Component | Coverage gate | What the tests cover |
+|---|---:|---|
+| `backend/` | 50% | Pipeline and streaming events, ZIP download and path traversal, Agent 2 guards, Agent 3 writer/reviewer and repair, data loader, JSON recovery, service authentication, evaluation rules and API |
+| `paper_processor/` | 50% | `/process` with a fake Agent 1: caching by `pipeline_version`, file layout, 400 and 502 handling |
+| `runner/` | 50% | Run specification, sandboxed execution, timeouts, logs, result store, API and command line |
+| `dataset_agent/` | 50% | Dataset requirement, resolving and preparing data, synthetic data, API and command line |
+| `agent1/` | Report only | Outline and unit cutting, merge, metadata, a full run with a fake model |
+| `finetune/` | Report only | Pipeline steps, evaluation harness, judge, test-set loader |
+| `frontend/` | No coverage gate | AppTest rendering, input/reset, evaluation states and progress handling |
 
-The 50% gate applies to the API and backend services. `agent1` is a library and `finetune` contains many scripts that run against cloud services, so they are reported but not gated. `frontend/`, `pipeline/` and `finetune_data/` have no tests.
+The 50% gate applies to the API and backend services. `agent1` is a library and
+`finetune` contains scripts that run against cloud services, so coverage is
+reported but not gated. Frontend regressions are a separate blocking CI job.
+`pipeline/` and `finetune_data/` have no dedicated test suites; some pipeline-step
+functions are exercised by `finetune/tests/test_pipeline_steps.py`.
 
 ## 5. Running the tests locally
 
@@ -65,9 +77,13 @@ The components are `backend`, `paper_processor`, `runner`, `dataset_agent`, `age
 
 ```bash
 for c in backend paper_processor runner dataset_agent agent1 finetune; do
-  (cd "$c" && uv sync && uv run pytest -q) || break
+  (cd "$c" && uv sync --frozen --group dev && uv run pytest -q) || exit 1
 done
+(cd frontend && uv sync --frozen && uv run python -m unittest discover -s tests -v)
 ```
+
+Frontend tests use `unittest` and AppTest, not the pytest loop above. They do not
+start a real browser or call the live model.
 
 ### With coverage
 
@@ -126,13 +142,15 @@ The paper-processor image is built from the repository root because it also copi
 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on every push to `milestone4` or `main`, on every pull request, and on demand from the Actions tab ("Run workflow"). A newer run on the same branch cancels the older one. The workflow needs no secrets and only has read access to the repository.
 
 ```text
-lint  ->  test (6 components in parallel)  ->  build and smoke test (5 images in parallel)  ->  CI result
+lint -> test (6 components) -> build and smoke test (5 images) -> CI result
+     -> frontend rendering regressions ---------------------> CI result
 ```
 
 | Job | What it does | Fails when |
 |---|---|---|
 | Lint | `ruff check .` over the whole repository | A syntax error, undefined name, unused import or unused variable |
 | Test (per component) | `uv sync --frozen`, then pytest with coverage on Python 3.11 | A test fails, `uv.lock` does not match `pyproject.toml`, or coverage is below the gate |
+| Frontend rendering regressions | `uv sync --frozen`, then `unittest` with Streamlit AppTest | Rendering, state, reset or progress assertions fail |
 | Build and smoke test (per image) | Builds the Docker image, starts it, and checks its health endpoint for up to 60 seconds | The image does not build, the container stops, or the health endpoint does not answer |
 | CI result | One status that is green only when all jobs above succeeded | Any job failed or was skipped |
 
@@ -158,11 +176,11 @@ To reproduce a failing job, run the matching command from section 5 locally. CI 
 
 ## 8. Known gaps
 
-- **No browser end-to-end tests.** The web interface is only built and started in CI, not driven.
-- **No frontend tests** (`frontend/` has none) and no tests for `pipeline/` or `finetune_data/`.
-- **Services are not tested together.** The smoke test starts each image alone. Calls between services are tested with the other service replaced by a fake.
-- **No contract tests** between services, for example between the files Agent 3 writes and what the runner reads.
-- **Low-coverage files:** `backend/src/github_tool.py` (47%) and `backend/src/llm.py` (52%), because the calls to GitHub and to the model providers are what the fakes replace; `dataset_agent/src/llm.py` is also low.
+- **No automated browser end-to-end suite.** CI runs AppTest regressions and container smoke checks, but does not drive a real browser across all five services.
+- **No dedicated suites for `pipeline/` or `finetune_data/`.** Some pipeline-step behavior is covered under `finetune/tests/`.
+- **Full-stack verification is manual.** The [local browser acceptance run](LOCAL_COMPOSE_VALIDATION.md) exercised all five services. CI smoke tests start each image alone; API integration tests replace remote service calls with fakes.
+- **Contract coverage is partial.** Agent 3/4 handoff tests, dataset-loader checks and Runner-produced fixtures check selected contracts; they do not replace an automated cross-service stack test.
+- **External provider behavior is faked.** File-level coverage and untested lines are listed in each CI report; a coverage percentage does not validate real GitHub or model-provider behavior.
 - **Coverage is line coverage**; branch coverage is not measured.
 - **No real model, GitHub or Vertex AI call is made in CI.** Whether the real services work together is checked by hand on a real run.
 
