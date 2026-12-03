@@ -41,6 +41,7 @@ Milestone 4 adds Agent 4 in three steps: a dataset agent, a sandboxed code runne
 | Execution           | None                                            | Code runner ([runner/](runner/)): a container without credentials that installs the dependencies, runs the code with a timeout and records status, logs and metrics                          |
 | Evaluation of a run | None                                            | Evaluation step in the backend ([backend/src/result_evaluator.py](backend/src/result_evaluator.py)): a verdict, whether the numbers can be compared with the paper, and feedback for Agent 3 |
 | API                 | Four backend endpoints, two processor endpoints | Adds `POST /evaluations` on the backend; the runner and the dataset agent have their own APIs (section 8)                                                                                    |
+| CI                  | None                                            | GitHub Actions on every push and pull request: lint, six component test suites with coverage (50% gate on the API services), frontend AppTest, browser end-to-end tests, and a build and health check of all five images (section 10) |
 | Backend tests       | 30                                              | Unit and integration suites for Agent 3/4, evaluation, streaming and JSON recovery; current counts in CI (section 9)                                                                                                    |
 
 ## 2. System overview
@@ -377,8 +378,10 @@ uv sync --frozen
 uv run python -m unittest discover -s tests -v
 ```
 
-These tests cover rendering and interactions; they do not replace browser E2E
-testing against the full application stack.
+These tests cover rendering and interactions without a browser. Browser
+end-to-end tests in [e2e/](e2e/) drive this frontend in headless Chromium
+against a backend stub (section 9); a browser run against all five real
+services is in the [Compose validation record](docs/LOCAL_COMPOSE_VALIDATION.md).
 
 ## 8. API
 
@@ -606,7 +609,8 @@ The current commit's CI summaries report coverage; `coverage.xml` and JUnit arti
 ## 10. Continuous integration
 
 [GitHub Actions CI](.github/workflows/ci.yml) runs on pushes to `milestone4` and
-`main`, on pull requests and on manual dispatch. Lint precedes six pytest suites,
+`main`, on pull requests and on manual dispatch. Lint (ruff, rules in
+[ruff.toml](ruff.toml)) precedes six pytest suites,
 a separate frontend AppTest job and the browser end-to-end job. The six suites publish coverage and JUnit
 artifacts; API/backend services have a 50% coverage gate. Five service images
 are then built and started individually to check their health endpoints.
@@ -936,7 +940,7 @@ The screenshot was taken with an identity token in the request; the services cur
 
 ## 17. Limitations and next steps
 
-- **Browser E2E remains manual.** Frontend AppTest and API/component tests run in CI, but a real-browser full-stack automated suite is still missing. The [local Compose run and screenshots](docs/LOCAL_COMPOSE_VALIDATION.md) are manual acceptance evidence.
+- **Automated browser tests use a backend stub.** CI drives the real frontend in Chromium (section 10), but not the backend, processor, dataset agent and runner behind it. A browser run across all five services with real models is manual: the [local Compose run and screenshots](docs/LOCAL_COMPOSE_VALIDATION.md). The stream's stop-on-disconnect path is not covered by a test.
 - **Evaluator fallback.** If the Evaluator fails, `/pipeline` reports the evaluation error and uses the Runner checks to decide whether to repair.
 - **Real-paper checks are small-scale.** Cloud and local runs now include Agent 3 code generated from real papers, alongside the fixture-based automated tests. The [local AdOGD browser run](docs/LOCAL_COMPOSE_VALIDATION.md) completed with execution `succeeded` and evaluation `ok`. These examples use synthetic data and do not establish benchmark reproduction or evaluator accuracy across papers.
 - **`ok` means the code appears to work.** The run is short and on a small dataset. On generated data the only reference is the floor of a predictor that ignores its input; the paper's numbers are shown for context and not compared.
