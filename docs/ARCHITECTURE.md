@@ -27,7 +27,8 @@ and tested independently of the frontend.
 ```mermaid
 flowchart LR
     User[Researcher] --> UI[Streamlit frontend]
-    UI -->|PDFs and purpose; NDJSON response| B[FastAPI backend: Agents 2 and 3 plus Evaluator]
+    UI -->|POST /pipeline/stream: PDFs and purpose| B[FastAPI backend: Agents 2 and 3 plus Evaluator]
+    B -->|NDJSON progress, heartbeats and terminal result or error| UI
     B -->|POST /process| P[Paper Processor: Agent 1]
     B -->|POST /datasets| D[Dataset Agent]
     B -->|POST /executions| R[Code Runner]
@@ -240,7 +241,7 @@ illustrative arrow. `/pipeline` returns the same final object without events.
 
 Every FastAPI service exposes `/docs` and `/openapi.json`. Only frontend, backend
 and processor ports are published locally; Dataset Agent and Runner are internal.
-See [README API examples](../README.md#8-api) for sample payloads.
+See [API request and response examples](API.md) for sample payloads.
 
 | Service | Method / endpoint | Request | Response |
 |---|---|---|---|
@@ -252,7 +253,7 @@ See [README API examples](../README.md#8-api) for sample payloads.
 | Processor | `POST /process` | Multipart PDF `file` | Paper Skill manifest |
 | Dataset Agent | `POST /datasets` | `run_id`; optional requirement, force, synthetic_only | Prepared dataset card |
 | Dataset Agent | `GET /datasets/{run_id}` | Run ID | Latest dataset card |
-| Runner | `POST /executions` | `run_id`, optional dataset IDs/overrides and `wait` | Execution record; `wait=true` waits for completion |
+| Runner | `POST /executions` | `run_id`, optional dataset IDs/overrides; `wait` defaults to `false` | Default: HTTP 202 with queued status; `wait=true`: HTTP 200 with the completed execution record |
 | Runner | `GET /executions/{run_id}` | Run ID | Execution records |
 | Runner | `GET /executions/{run_id}/{execution_id}` | IDs | One execution record |
 | Runner | `GET /executions/{run_id}/{execution_id}/logs` | IDs and stream selection | Recorded log stream |
@@ -263,7 +264,10 @@ are terminal NDJSON events even though HTTP is already 200. Missing artifacts us
 
 ## 7. Failure handling and interpretation
 
-- Invalid model JSON gets at most two format retries per call (three attempts).
+- In the backend's shared `LLMClient` (`backend/src/llm.py`), invalid model JSON
+  gets at most two format retries per call (three attempts). This applies to
+  Agents 2 and 3 and model-based evaluation; it is not a system-wide retry policy
+  for Agent 1 or Dataset Agent, which use separate model clients.
   Whole-response fences/BOMs can be removed; truncated bundles are not guessed.
   This is independent of Writer/Reviewer and execution-driven code repair.
 - Writer/Reviewer permits two review revisions. Agent 4 permits one repair and at
@@ -303,6 +307,13 @@ not create laptop ADC. Follow [README setup](../README.md#4-setup-and-local-run)
 for initialization, URLs and troubleshooting. Named-volume artifacts survive
 normal `docker compose down`; removing the volume would remove local artifacts.
 
-CI covers lint, component tests, frontend AppTest, image builds and health smoke
-checks. AppTest does not replace browser E2E against the whole stack. Local Compose
-evidence must come from local containers, not be inferred from Cloud Run success.
+CI covers lint, component tests, frontend AppTest, Playwright browser tests,
+image builds and health smoke checks. The Playwright job drives the real Streamlit
+frontend in headless Chromium against a backend stub, checking user flows without
+calling real models or the other application services. It is a required CI check.
+See [the test guide](TESTING.md) for commands, scenarios and report locations.
+The browser run across all five real services remains manual and is recorded in
+[the local Compose validation report](LOCAL_COMPOSE_VALIDATION.md). Neither AppTest
+nor the stub-backed browser suite establishes full-stack acceptance by itself;
+local Compose evidence must come from local containers, not be inferred from
+Cloud Run success.

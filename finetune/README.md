@@ -24,7 +24,7 @@ Papers are assigned by `finetune_data/dataset/finetune-v1/split.json`. Test pape
 
 - `src/label_units.py` labels every step 1 unit with the teacher (Gemini 3.8 Flash, thinking HIGH, prompt `unit_v1`) using 8 workers with retries. It resumes from existing outputs and writes `_run.json` with the model, prompt version and git commit. Result: 328 of 329 units (one CQL unit failed on control characters in its math text and is left out).
 - `src/gold_set.py` (`select`, `sheet`, `finalize`) picks 12 test-paper units, exports a review sheet and stores the hand-checked labels under `datasets/finetune-v1/eval/unit_v1/`: 118 of 120 facts supported, 10 of 12 summaries accepted.
-- The dataset, units, labels and tuning files are tracked with DVC ([dvc.yaml](../dvc.yaml)); `dvc pull` at the repository root fetches them. Avoid `dvc repro`: it reruns teacher labelling (main README, section 11).
+- The dataset, units, labels and tuning files are tracked with DVC ([dvc.yaml](../dvc.yaml)); `dvc pull` at the repository root fetches them. Avoid `dvc repro`: it reruns teacher labelling ([versioning reference](../docs/OPERATIONS.md#16-data-and-prompt-versioning)).
 
 ## How to run
 
