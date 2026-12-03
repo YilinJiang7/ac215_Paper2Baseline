@@ -511,94 +511,53 @@ curl -sS --max-time 900 -X POST $BACKEND/pipeline \
   -F "files=@paper.pdf;type=application/pdf"
 ```
 
-The same pipeline can be run from the deployed web UI at https://frontend-62fjn5gcrq-uc.a.run.app, which calls this backend; a run there on 2026-11-10 (run ID `722925327a44`) returned a generated, reviewed codebase that downloaded as a ZIP.
+The same pipeline can be run from the deployed web UI at
+https://frontend-62fjn5gcrq-uc.a.run.app. The frontend normally uses
+`/pipeline/stream` for live progress; both endpoints return the same final
+pipeline result structure.
 
-Response (`200`), abridged from [docs/sample_pipeline_response.json](docs/sample_pipeline_response.json), a real run on [arXiv:2601.22211](https://arxiv.org/abs/2601.22211):
+Response (`200`) fields:
 
-```json
-{
-  "experiment_purpose": "I want to develop a reinforcement learning method ...",
-  "papers": [
-    {
-      "paper_id": "88ea9452a3e0",
-      "title": "Latent Spherical Flow Policy for Reinforcement Learning with Combinatorial Actions",
-      "available_resources": [
-        "abstract",
-        "introduction",
-        "problem",
-        "method",
-        "architecture",
-        "implementation",
-        "related_work",
-        "experiments",
-        "conclusion",
-        "limitations",
-        "training",
-        "data",
-        "results"
-      ],
-      "pipeline_version": "ab12d6d79303",
-      "schema_version": "paper-skill-v2",
-      "agent1_stats": {
-        "pages": 28,
-        "units": 23,
-        "summarized": 19,
-        "missing": 0,
-        "seconds": 17.9
-      }
-    }
-  ],
-  "purpose_matches": [
-    {
-      "paper_id": "88ea9452a3e0",
-      "selected_resources": ["problem", "method", "experiments"],
-      "decision": "relevant",
-      "reason": "The paper directly addresses reinforcement learning for sequential decision-making under combinatorial action spaces with hard feasibility constraints. ...",
-      "useful_aspects": ["..."],
-      "mismatches_or_gaps": ["..."]
-    }
-  ],
-  "selected_paper_ids": ["88ea9452a3e0"],
-  "code_result": {
-    "mode": "generated_codebase",
-    "repository_search": {
-      "suitable": false,
-      "repositories": [],
-      "reason": "..."
-    },
-    "generated": {
-      "run_id": "2aa20574c5b8",
-      "provider": "vertex",
-      "model": "gemini-3.8-flash",
-      "files": [
-        "pyproject.toml",
-        "README.md",
-        "lsflow/agent.py",
-        "lsflow/train.py",
-        "..."
-      ],
-      "review": {
-        "status": "reviewed",
-        "changes": ["..."],
-        "unresolved": [],
-        "python_syntax_errors": []
-      },
-      "prompt_versions": {
-        "writer": "code_writer_v1",
-        "review_select": "code_review_select_v1",
-        "reviewer": "code_reviewer_v1"
-      }
-    }
-  }
-}
-```
+| Field | Shape / meaning |
+|---|---|
+| `experiment_purpose` | Submitted experiment description (string) |
+| `papers` | Array of processed Paper Skill manifests |
+| `purpose_matches` | Array of relevance decisions and explanations |
+| `selected_paper_ids` | Array of paper IDs sent to Agent 3 |
+| `code_result` | Repository recommendation or generated bundle; `null` if no paper is selected |
+| `code_result.validation` | For generated code with Agent 4 configured: dataset card, up to two execution attempts and final status |
 
-`decision` is one of `relevant`, `partially_relevant`, `not_relevant`; the first two go on to Agent 3, and `code_result` is `null` when no paper does. `code_result.mode` is `existing_repository` (with `repository_search.repositories`) or `generated_codebase`. When Agent 4 is configured, `code_result.validation` contains the dataset card, up to two execution attempts, and a final status. `code_result.generated` identifies the latest bundle with a returned execution result. The sample above predates the Agent 4 handoff.
+`decision` is one of `relevant`, `partially_relevant`, `not_relevant`; the first
+two go on to Agent 3. `code_result.mode` is `existing_repository` (with
+`repository_search.repositories`) or `generated_codebase`.
+`code_result.generated` identifies the latest bundle with a returned execution
+result. An existing repository is recommended without being executed.
+
+**Milestone 4 example — actual local browser run.** The Run & evaluation tab
+below shows an AdOGD small-scale logistic-regression experiment from the real
+five-service Compose stack. Run `eb7f5a624f05` completed in 6 min 13 s, with one
+successful execution and evaluation `ok`. Test accuracy was **76.6%**. The
+program's training-majority predictor scored **49.4%** on the test set; the
+Evaluator's test-majority reference was **50.6%**. The synthetic data makes this
+`not_comparable` to the paper's original benchmark results. No execution-driven
+repair was needed in this run.
+
+![Milestone 4 frontend: execution status, dataset, computed metrics and evaluation](docs/images/local-compose-result.jpg)
+
+See the [local browser validation report](docs/LOCAL_COMPOSE_VALIDATION.md),
+[experiment input](docs/validation/local-compose/experiment.json), and
+[saved generation, dataset, execution and evaluation records](docs/validation/local-compose/result.json).
+The saved records were exported from the local shared volume; they are an
+evidence bundle, not the raw `/pipeline` HTTP response.
+The earlier [Milestone 3 response](docs/sample_pipeline_response.json) remains
+available as historical evidence and predates Agent 4 validation.
 
 Download the generated code:
 
 ```bash
-curl -sS --fail http://localhost:8000/generated/2aa20574c5b8/download -o generated.zip
+# Replace RUN_ID with code_result.generated.run_id from your own response.
+RUN_ID=eb7f5a624f05
+curl -sS --fail "http://localhost:8000/generated/$RUN_ID/download" -o generated.zip
 # on Cloud Run: curl -sS --fail $BACKEND/generated/<run_id>/download -o generated.zip
 ```
 
@@ -614,7 +573,10 @@ Error codes:
 | `500` | Agent 2 or 3 failed (for example missing Google credentials); detail says which stage                                                                                 |
 | `502` | Paper Processor rejected a PDF (not a PDF, empty, or scanned with < 200 characters of text), failed in Agent 1, or timed out; detail includes the processor's message |
 
-Timing of the sample run: Agent 1 18 s, Agent 2 11 s, GitHub search and ranking 10 s, writer 83 s, reviewer 205 s (each including its resource-selection call) — 5 min 27 s in total ([log](docs/sample_run_ms3.log)).
+The Milestone 4 example above took 6 min 13 s end to end. Timing, dataset details
+and the distinction between the two baseline values are documented in the
+[local validation report](docs/LOCAL_COMPOSE_VALIDATION.md). The earlier
+[Milestone 3 log](docs/sample_run_ms3.log) is retained as historical evidence.
 
 ### `POST /evaluations`
 
