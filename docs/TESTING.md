@@ -64,8 +64,8 @@ and artifacts contain JUnit counts and `coverage.xml`.
 
 | Component | Coverage gate | What the tests cover |
 |---|---:|---|
-| `backend/` | 50% | Pipeline and streaming events, ZIP download and path traversal, Agent 2 guards, Agent 3 writer/reviewer and repair, data loader, JSON recovery, service authentication, evaluation rules and API |
-| `paper_processor/` | 50% | `/process` with a fake Agent 1: caching by `pipeline_version`, file layout, 400 and 502 handling |
+| `backend/` | 50% | Pipeline and streaming events (including heartbeats and hidden internal errors), several uploaded papers, Agent 3 failure, recommended repositories skipping Agent 4, ZIP download and path traversal, the routes in `/openapi.json`, Agent 2 guards, Agent 3 writer/reviewer and repair, GitHub search, both model providers, data loader, JSON recovery, service authentication, evaluation rules and API |
+| `paper_processor/` | 50% | `/process` with a fake Agent 1: caching by `pipeline_version`, rebuilding a corrupt cached manifest, file layout, 400 (not a PDF, empty, unparsable, scanned) and 502 (Agent 1 error, no resources) handling, `/health` |
 | `runner/` | 50% | Run specification, sandboxed execution, timeouts, logs, result store, API and command line |
 | `dataset_agent/` | 50% | Dataset requirement, resolving and preparing data, synthetic data, API and command line |
 | `agent1/` | Report only | Outline and unit cutting, merge, metadata, a full run with a fake model |

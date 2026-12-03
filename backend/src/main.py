@@ -59,8 +59,7 @@ def skills() -> list[dict[str, Any]]:
 async def read_pipeline_uploads(purpose: str, files: list[UploadFile]):
     if not purpose.strip():
         raise HTTPException(status_code=400, detail="Experiment purpose is required.")
-    if not files:
-        raise HTTPException(status_code=400, detail="At least one paper is required.")
+    # No check for an empty file list: FastAPI already answers 422 when "files" is missing.
     return [(upload.filename or "paper.pdf", await upload.read()) for upload in files]
 
 
