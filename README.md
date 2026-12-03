@@ -562,6 +562,7 @@ Response (`200`): the evaluation report shown in section 6.3. The fields a calle
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | Unit        | One function or one guard: resource names the model made up are dropped, an invalid decision falls back, unsafe file paths are rejected, metrics are flattened, the baseline is computed from label counts | `backend/tests/test_purpose_agent.py`, `test_code_agent.py`, `test_llm.py`, `test_result_evaluator.py`; `agent1/tests/`; `finetune/tests/` |
 | Integration | A request through the HTTP API, with the code behind it running against files on disk: status codes, the ZIP download, the evaluation endpoint                                                             | `backend/tests/test_api.py`, `test_result_evaluator.py`; `paper_processor/tests/`; `runner/tests/`; `dataset_agent/tests/`                 |
+| Browser E2E | A headless Chromium uses the real Streamlit frontend like a user (upload, progress, result tabs, ZIP download, error, fallback, reset) against a backend stub with fixed answers |
 
 The evaluation tests use real output of the two other Agent 4 services as input. The six `result.json` files and the dataset card in [backend/tests/fixtures/agent4/](backend/tests/fixtures/agent4/) were written by the code runner and the dataset agent on their own fixture programs (a successful run with metrics, a successful run without metrics, a crash, a timeout, a failed install, a codebase without an entry point). The README in that folder lists the commands. If one of those services changes the shape of its output, these tests are where it shows.
 
@@ -575,6 +576,7 @@ Run the suites from the repository root; each component has its own environment:
 (cd runner          && uv sync && uv run pytest -q)
 (cd dataset_agent   && uv sync && uv run pytest -q)
 (cd frontend        && uv sync --frozen && uv run python -m unittest discover -s tests -v)
+(cd e2e             && uv sync --frozen && uv run playwright install chromium && uv run pytest -v)
 ```
 
 Coverage of the backend, with the lines that no test reaches:
@@ -596,20 +598,25 @@ The current commit's CI summaries report coverage; `coverage.xml` and JUnit arti
 | [paper_processor/tests/](paper_processor/tests/)                                   | `/process` with a fake Agent 1: caching by `pipeline_version`, file layout, 400/502 handling                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | [agent1/tests/](agent1/tests/)                                                     | Outline/unit cutting, merge, metadata, end-to-end run with a fake model                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | [finetune/tests/](finetune/tests/)                                                 | Pipeline steps, evaluation harness, judge, test-set loader                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| [e2e/](e2e/) | Browser end-to-end flows with Playwright: Generate disabled until both inputs exist; a two-PDF run reaching every result tab and a valid ZIP download; backend error shown; fallback to `POST /pipeline`; New experiment reset. The backend stub records what the browser sent |
 
 ## 10. Continuous integration
 
 [GitHub Actions CI](.github/workflows/ci.yml) runs on pushes to `milestone4` and
-`main`, on pull requests and on manual dispatch. Lint precedes six pytest suites
-and a separate frontend AppTest job. The six suites publish coverage and JUnit
+`main`, on pull requests and on manual dispatch. Lint precedes six pytest suites,
+a separate frontend AppTest job and the browser end-to-end job. The six suites publish coverage and JUnit
 artifacts; API/backend services have a 50% coverage gate. Five service images
 are then built and started individually to check their health endpoints.
 The final **CI result** succeeds only when lint, all component tests, frontend
-regressions and image checks succeed. CI does not deploy the application.
+regressions, browser tests and image checks succeed. CI does not deploy the application.
+
+A browser end-to-end job starts the real Streamlit frontend against a backend
+stub and drives it with Playwright in headless Chromium; its screenshots and
+server logs are attached to each run as the `e2e-artifacts` artifact.
 
 The workflow uses fake model/provider responses and needs no cloud credentials.
-It does not yet automate a real browser user flow across all five services.
-The real local browser run is documented separately in the
+The browser tests replace the backend with a stub, so a browser run across all
+five real services is done by hand and documented in the
 [Compose validation record](docs/LOCAL_COMPOSE_VALIDATION.md).
 [Test instructions and CI evidence locations](docs/TESTING.md) explain how to
 reproduce checks and inspect the results for the exact submitted commit.

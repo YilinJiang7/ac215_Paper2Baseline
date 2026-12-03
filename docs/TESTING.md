@@ -15,6 +15,7 @@ This document describes how Paper2Baseline is tested: which tools are used, whic
 |---|---|
 | [pytest](https://docs.pytest.org/) | Test runner for the six Python service/library suites |
 | Python `unittest` and Streamlit `AppTest` | Frontend rendering and session-state interactions without a browser |
+| [Playwright](https://playwright.dev/python/) (Chromium) | Browser end-to-end tests: a real browser clicks through the real frontend |
 | `pytest-cov` (coverage.py) | Coverage measurement and the coverage gate |
 | FastAPI `TestClient` (on `httpx`) | HTTP-level tests of the APIs without starting a server |
 | pytest `monkeypatch`, `tmp_path` and fixtures | Replacing the model, GitHub and the data folder; one temporary `DATA_ROOT` per test |
@@ -30,14 +31,30 @@ This document describes how Paper2Baseline is tested: which tools are used, whic
 | Unit | One function or one guard on its own: resource names the model made up are dropped, an invalid decision falls back, unsafe file paths are rejected, metrics are flattened | `backend/tests/test_purpose_agent.py`, `test_code_agent.py`, `test_llm.py`; `agent1/tests/`; `finetune/tests/`; `runner/tests/test_spec.py` and others |
 | Integration | A request through the HTTP API with the code behind it running against files on disk: status codes, the ZIP download, the evaluation endpoint | `backend/tests/test_api.py`, `test_result_evaluator.py`; `paper_processor/tests/`; `runner/tests/test_api.py`; `dataset_agent/tests/test_api.py` |
 | Frontend regression | Result rendering, evaluation warnings, progress events, input changes and New experiment reset | `frontend/tests/test_agent4_ui.py`, `test_progress.py` |
+| Browser end-to-end | A headless Chromium uses the real Streamlit frontend like a user: inputs, upload, progress, result tabs, ZIP download, error display, fallback and reset. The backend is a stub with fixed answers | `e2e/test_user_flows.py`, stub in `e2e/stub_backend.py` |
 | Smoke | Each service image starts and answers its health endpoint | CI job "Build and smoke test" (section 6) |
 | Manual browser acceptance | PDF upload through the real frontend, local five-service pipeline, metrics and evaluation | [Local Compose validation](LOCAL_COMPOSE_VALIDATION.md), including screenshots and actual JSON records |
 
 Some tests deliberately run real code instead of fakes: the runner tests start real child processes for small hand-written programs (they need `uv` installed and are skipped otherwise), and the Agent 4 evaluation tests use real `result.json` files written by the runner (see `backend/tests/fixtures/agent4/README.md`).
 
-Not automated yet (see section 8): browser end-to-end tests against all services
-running together. The manual Compose run and AppTest regressions provide different
-evidence; neither is an automated full-stack browser E2E suite.
+The browser tests replace the backend with a stub, so they check the user flow
+and the frontend-backend contract, not the services behind the backend. The
+five services running together are checked by the manual Compose run (see
+section 8).
+
+### Browser end-to-end flows
+
+| Test | User action | Checked |
+|---|---|---|
+| `test_generate_is_disabled_until_purpose_and_paper_are_given` | Types a purpose, uploads a PDF, then clears the purpose to spaces | "Generate baseline" is enabled only with both inputs; nothing is sent |
+| `test_successful_run_shows_every_result_tab_and_downloads_code` | Uploads two PDFs and runs the pipeline | Progress reaches 4/4; both files and the purpose reach `/pipeline/stream`; all four result tabs show the stub's papers, relevance, code and evaluation; the downloaded ZIP is valid |
+| `test_backend_error_is_shown_without_results` | Runs while the backend sends an error event | `Pipeline failed: <message>` is shown, no results appear, the user can retry |
+| `test_older_backend_without_streaming_falls_back_to_pipeline` | Runs against a backend without `/pipeline/stream` (404) | The frontend falls back to `POST /pipeline` and shows the result |
+| `test_new_experiment_clears_inputs_and_results` | Clicks "New experiment" after a run | Purpose, uploaded files and results are cleared; the button is disabled again |
+
+The stub chooses the scenario from a marker in the purpose text (`[fail]`,
+`[legacy]`, otherwise success) and records every upload at
+`GET /_stub/requests`, so a test can check what the browser actually sent.
 
 ## 4. Test suites
 
@@ -54,6 +71,7 @@ and artifacts contain JUnit counts and `coverage.xml`.
 | `agent1/` | Report only | Outline and unit cutting, merge, metadata, a full run with a fake model |
 | `finetune/` | Report only | Pipeline steps, evaluation harness, judge, test-set loader |
 | `frontend/` | No coverage gate | AppTest rendering, input/reset, evaluation states and progress handling |
+| `e2e/` | No coverage gate | Browser user flows on the real frontend against a backend stub (section 3) |
 
 The 50% gate applies to the API and backend services. `agent1` is a library and
 `finetune` contains scripts that run against cloud services, so coverage is
@@ -84,6 +102,22 @@ done
 
 Frontend tests use `unittest` and AppTest, not the pytest loop above. They do not
 start a real browser or call the live model.
+
+### Browser end-to-end tests
+
+```bash
+(cd frontend && uv sync --frozen)
+cd e2e && uv sync --frozen
+uv run playwright install chromium     # once; add --with-deps on a fresh Linux machine
+uv run pytest -v
+```
+
+The tests start the backend stub (port 8765) and Streamlit from `frontend/`
+(port 8599) themselves and stop them at the end; nothing else needs to run.
+Set `E2E_STUB_PORT` or `E2E_FRONTEND_PORT` if a port is taken, and
+`E2E_HEADED=1` to watch the browser. A screenshot of the final page of every
+test and both server logs are written to `e2e/artifacts/`; a failed test's
+screenshot ends in `-FAILED.png`.
 
 ### With coverage
 
@@ -144,6 +178,7 @@ The paper-processor image is built from the repository root because it also copi
 ```text
 lint -> test (6 components) -> build and smoke test (5 images) -> CI result
      -> frontend rendering regressions ---------------------> CI result
+     -> browser end-to-end ---------------------------------> CI result
 ```
 
 | Job | What it does | Fails when |
@@ -151,6 +186,7 @@ lint -> test (6 components) -> build and smoke test (5 images) -> CI result
 | Lint | `ruff check .` over the whole repository | A syntax error, undefined name, unused import or unused variable |
 | Test (per component) | `uv sync --frozen`, then pytest with coverage on Python 3.11 | A test fails, `uv.lock` does not match `pyproject.toml`, or coverage is below the gate |
 | Frontend rendering regressions | `uv sync --frozen`, then `unittest` with Streamlit AppTest | Rendering, state, reset or progress assertions fail |
+| Browser end-to-end | Installs Chromium, starts the backend stub and the frontend, runs `e2e/` with Playwright | A user flow fails: wrong page content, request contract, download or error display |
 | Build and smoke test (per image) | Builds the Docker image, starts it, and checks its health endpoint for up to 60 seconds | The image does not build, the container stops, or the health endpoint does not answer |
 | CI result | One status that is green only when all jobs above succeeded | Any job failed or was skipped |
 
@@ -160,6 +196,7 @@ Where to find results of a run (GitHub, Actions tab):
 - The **coverage table** of each component is on the job's summary.
 - `coverage.xml` and `junit.xml` of each component are attached to the run as artifacts (`test-results-<component>`).
 - When a smoke test fails, the container log is printed in the job output.
+- Browser test screenshots, the stub and frontend logs and `junit.xml` are in the `e2e-artifacts` artifact.
 
 To reproduce a failing job, run the matching command from section 5 locally. CI uses the same commands, the same `uv.lock` files and Python 3.11.
 
@@ -176,7 +213,7 @@ To reproduce a failing job, run the matching command from section 5 locally. CI 
 
 ## 8. Known gaps
 
-- **No automated browser end-to-end suite.** CI runs AppTest regressions and container smoke checks, but does not drive a real browser across all five services.
+- **The browser tests use a backend stub.** They drive the real frontend in a real browser, but not the backend, processor, dataset agent or runner behind it. A browser run across all five services is done by hand (next point).
 - **No dedicated suites for `pipeline/` or `finetune_data/`.** Some pipeline-step behavior is covered under `finetune/tests/`.
 - **Full-stack verification is manual.** The [local browser acceptance run](LOCAL_COMPOSE_VALIDATION.md) exercised all five services. CI smoke tests start each image alone; API integration tests replace remote service calls with fakes.
 - **Contract coverage is partial.** Agent 3/4 handoff tests, dataset-loader checks and Runner-produced fixtures check selected contracts; they do not replace an automated cross-service stack test.
@@ -192,4 +229,5 @@ To reproduce a failing job, run the matching command from section 5 locally. CI 
 | `PermissionError: '/data'` when starting a service on your machine | The services create their folders under `DATA_ROOT`, which defaults to `/data`. Set it, for example `DATA_ROOT=/tmp/p2b uv run uvicorn src.main:app --port 8000` |
 | Runner tests are skipped | `uv` is not installed or not on the path |
 | Coverage fails the gate only in CI | CI runs Python 3.11; run `uv run --python 3.11 ...` locally to match |
+| A browser test fails | Download `e2e-artifacts` from the run: the `-FAILED.png` screenshot shows the page at the failure and `frontend.log` / `stub_backend.log` show server errors. Reproduce with `E2E_HEADED=1 uv run pytest -k <test name>` in `e2e/` |
 | Smoke test fails in CI | Open the job and read the printed container log; reproduce with the commands in section 5 |

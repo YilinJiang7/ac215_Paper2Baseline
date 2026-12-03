@@ -1,0 +1,21 @@
+[project]
+name = "paper2baseline-e2e"
+version = "0.1.0"
+description = "Browser end-to-end tests of the Paper2Baseline frontend against a backend stub"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn>=0.30",
+  "python-multipart>=0.0.9",
+  # Pinned: the Chromium build is installed for this exact Playwright version.
+  "playwright==1.63.0",
+  "pytest>=8.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["."]
+# Browser tests are slower than unit tests; show the slowest ones.
+addopts = "-ra --durations=5"

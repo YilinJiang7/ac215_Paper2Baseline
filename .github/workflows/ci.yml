@@ -3,7 +3,10 @@
 # Pipeline order follows the CI/CD lecture: prep -> test -> build -> summary.
 #   lint   ruff over the whole repository (blocking rules only, see ruff.toml)
 #   test   unit and integration tests of every component, with a coverage
-#          report and a 50% coverage gate on the API and backend services
+#          report and a 50% coverage gate on the API and backend services;
+#          frontend rendering regressions (Streamlit AppTest)
+#   e2e    a headless browser runs user flows on the real frontend against a
+#          backend stub
 #   build  docker build of every service image (nothing is pushed; deployment
 #          belongs to Milestone 5), then a smoke test: start the image that was
 #          just built and check that its health endpoint answers
@@ -128,6 +131,41 @@ jobs:
         working-directory: frontend
         run: uv run python -m unittest discover -s tests -v
 
+  # Browser end-to-end tests: a headless Chromium drives the real Streamlit
+  # frontend, which talks to a backend stub with fixed answers (e2e/stub_backend.py).
+  e2e:
+    name: Browser end-to-end
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: "**/uv.lock"
+      - name: Install frontend and test dependencies
+        run: |
+          (cd frontend && uv sync --frozen)
+          (cd e2e && uv sync --frozen)
+      - name: Install Chromium for Playwright
+        working-directory: e2e
+        run: uv run --frozen playwright install --with-deps chromium
+      - name: Run browser tests
+        working-directory: e2e
+        run: uv run --frozen pytest -v --junitxml=junit.xml
+      # Screenshots of every test (failed ones end in -FAILED) and both server logs.
+      - name: Upload screenshots and server logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-artifacts
+          path: |
+            e2e/artifacts/
+            e2e/junit.xml
+          if-no-files-found: ignore
+
   build:
     name: Build and smoke test (${{ matrix.name }})
     needs: test
@@ -188,7 +226,7 @@ jobs:
 
   ci-ok:
     name: CI result
-    needs: [lint, test, frontend-test, build]
+    needs: [lint, test, frontend-test, e2e, build]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -198,6 +236,8 @@ jobs:
           TEST: ${{ needs.test.result }}
           BUILD: ${{ needs.build.result }}
           FRONTEND: ${{ needs.frontend-test.result }}
+          E2E: ${{ needs.e2e.result }}
         run: |
-          echo "lint=$LINT test=$TEST build=$BUILD"
-          [ "$LINT" = "success" ] && [ "$TEST" = "success" ] && [ "$BUILD" = "success" ] && [ "$FRONTEND" = "success" ]
+          echo "lint=$LINT test=$TEST frontend=$FRONTEND e2e=$E2E build=$BUILD"
+          [ "$LINT" = "success" ] && [ "$TEST" = "success" ] && [ "$BUILD" = "success" ] \
+            && [ "$FRONTEND" = "success" ] && [ "$E2E" = "success" ]

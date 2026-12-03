@@ -9,3 +9,6 @@ wandb/
 .coverage
 coverage.xml
 junit.xml
+
+# Browser end-to-end test screenshots and server logs
+e2e/artifacts/
