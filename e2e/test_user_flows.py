@@ -43,7 +43,9 @@ def generate_button(page: Page):
 
 def open_tab(page: Page, name: str):
     """Click a result tab and return its panel, so checks only look inside it."""
-    page.get_by_role("tab", name=name).click()
+    tab = page.get_by_role("tab", name=name)
+    tab.click()
+    expect(tab).to_have_attribute("aria-selected", "true")
     return page.get_by_role("tabpanel", name=name)
 
 
@@ -96,6 +98,13 @@ def test_successful_run_shows_every_result_tab_and_downloads_code(page: Page, tm
     expect(panel.get_by_text("Stub paper 1 — Relevant")).to_be_visible()
     expect(panel.get_by_text("Clear training recipe").first).to_be_visible()
 
+    panel = open_tab(page, "Run & evaluation")
+    expect(panel.get_by_text("Execution and evaluation checks passed")).to_be_visible()
+    expect(panel.get_by_text("Evaluation: ok")).to_be_visible()
+    expect(panel.get_by_test_id("stMetric").filter(has_text="Latest execution")).to_contain_text("Succeeded")
+
+    # Last on purpose: a download button click makes Streamlit rerun the page,
+    # and a rerun resets the selected tab to the first one.
     panel = open_tab(page, "Code & download")
     expect(panel.get_by_text("Generated a stub baseline implementation.")).to_be_visible()
     with page.expect_download() as download_info:
@@ -106,11 +115,6 @@ def test_successful_run_shows_every_result_tab_and_downloads_code(page: Page, tm
     download.save_as(archive_path)
     with zipfile.ZipFile(archive_path) as archive:
         assert "main.py" in archive.namelist()
-
-    panel = open_tab(page, "Run & evaluation")
-    expect(panel.get_by_text("Execution and evaluation checks passed")).to_be_visible()
-    expect(panel.get_by_text("Evaluation: ok")).to_be_visible()
-    expect(panel.get_by_test_id("stMetric").filter(has_text="Latest execution")).to_contain_text("Succeeded")
 
 
 def test_backend_error_is_shown_without_results(page: Page):
