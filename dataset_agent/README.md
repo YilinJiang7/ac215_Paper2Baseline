@@ -2,7 +2,7 @@
 
 Prepares a small dataset for one generated codebase, in the file layout and with the column names that code expects, and describes it in a dataset card. The Code Runner then copies the dataset into the run.
 
-- Service name `dataset-agent`, port 8003.
+- Compose service `dataset-agent`, port 8003 (reachable from the other services only).
 - Reads `DATA_ROOT/generated/<run_id>/` and `DATA_ROOT/skills/<paper_id>/references/`.
 - Writes `DATA_ROOT/datasets/<run_id>/<dataset_id>/`.
 - Calls Gemini on Vertex AI (at most two calls per dataset) and the Hugging Face Hub.
@@ -98,7 +98,7 @@ Only `run_id` is required. The call blocks and returns the card. `force` prepare
 
 Pass the card's `dataset_id` to the runner: `POST /executions {"run_id": ..., "dataset_id": ...}`.
 
-Interactive docs are at `http://localhost:8003/docs`.
+Interactive docs are at `http://localhost:8003/docs` when the service is started on its own (`uv run uvicorn src.main:app --port 8003`); the Compose stack does not publish this port.
 
 ## Settings
 
@@ -135,23 +135,7 @@ cd ../runner
 uv run python -m src.cli <run_dir> --out /tmp/p2b-demo --data-dir /tmp/p2b-demo/datasets/<run_id>/<dataset_id>
 ```
 
-Compose service block, to add next to the existing services:
-
-```yaml
-  dataset-agent:
-    build:
-      context: ./dataset_agent
-    env_file:
-      - .env
-    environment:
-      GOOGLE_CLOUD_PROJECT: paper2baseline
-      GOOGLE_APPLICATION_CREDENTIALS: /secrets/adc.json
-    volumes:
-      - shared-data:/data
-      - ${HOME}/.config/gcloud/application_default_credentials.json:/secrets/adc.json:ro
-    ports:
-      - "8003:8003"
-```
+In [docker-compose.yml](../docker-compose.yml) the service is `dataset-agent`. It gets `.env` and the Google credentials file mounted read-only, like the backend, and has no host port: only the backend calls it, at `http://dataset-agent:8003`.
 
 ## Limits
 

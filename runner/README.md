@@ -2,7 +2,7 @@
 
 Runs the code Agent 3 generated, once, in a contained child process, and records what happened: status, exit code, logs, the program's metrics file and the files it created. It does not judge the result; evaluation reads `result.json` and decides.
 
-- Service name `code-runner`, port 8002.
+- Compose service `runner`, port 8002 (reachable from the other services only; its log lines carry the tag `[code-runner]`).
 - Reads `DATA_ROOT/generated/<run_id>/` and never changes it.
 - Writes `DATA_ROOT/executions/<run_id>/<execution_id>/`.
 - Has no model access and needs no credentials.
@@ -14,7 +14,7 @@ Runs the code Agent 3 generated, once, in a contained child process, and records
 | Entry command | `entry_command` in `_generation_metadata.json`: a list such as `["python", "main.py"]`, or one string. If it is missing, the first of `main.py`, `run.py`, `train.py` at the folder root is run with `python`. |
 | Dependencies | `pyproject.toml` (else `requirements.txt`) at the folder root. |
 | Metrics | Written by the program to `metrics.json` in its working directory. |
-| Data | Read from the folder in the `P2B_DATA_DIR` environment variable (also reachable as `./data`). |
+| Data | Read from the folder in the `P2B_DATA_DIR` environment variable (also reachable as `./data`). Agent 3 ships a helper, `_p2b_data.py`, with every generated project; it resolves files under that folder and raises when one is missing. |
 | Revision number | Optional integer `code_revision` in `_generation_metadata.json`. |
 
 Agent 3 writes `entry_command` (always starting with `python main.py`) and `code_revision` to the metadata. They are read in one place, `src/spec.py`.
@@ -34,7 +34,7 @@ A request can override the command, dependency file and metrics path, so a codeb
 
 | Measure | Detail |
 |---|---|
-| No credentials in the container | No ADC file, no `.env`. On Cloud Run, give the service a service account without roles. |
+| No credentials in the container | No ADC file, no `.env`. On Cloud Run the service has its own service account, whose only role is object access to the `runtime/` folder of the bucket that holds `/data`; it has no Vertex AI and no Secret Manager role (see section 15 of the main README). |
 | Separate OS user | In the image the program and its dependency install run as the unprivileged `sandbox` user (`RUNNER_SANDBOX_USER`). The service itself is root so that it can write to the shared `/data` volume; the program cannot. |
 | Clean environment | The child gets a fixed `PATH`, its own `HOME` and `TMPDIR`, and `P2B_DATA_DIR`. No variable of the service is inherited except locale and proxy settings. |
 | Own process group | At the timeout the whole group gets SIGTERM, then SIGKILL after `RUNNER_KILL_GRACE` seconds. Child processes left behind after a normal exit are killed too. |
@@ -112,7 +112,7 @@ Only `run_id` is required. `dataset_id` names a folder under `DATA_ROOT/datasets
 
 Logs: `GET .../logs?stream=stdout&offset=0`, with `stream` one of `install`, `stdout`, `stderr`. The answer has `text`, `next_offset`, `size` and `finished`. To follow a running program, call again with `offset=next_offset` until `finished` is true and no new text comes back.
 
-Interactive docs are at `http://localhost:8002/docs`.
+Interactive docs are at `http://localhost:8002/docs` when the service is started on its own (see "Run it"); the Compose stack does not publish this port.
 
 ## Settings
 
@@ -158,19 +158,7 @@ docker build -t code-runner runner
 docker run --rm -p 8002:8002 -v <data folder>:/data code-runner
 ```
 
-Compose service block, to add next to the existing services (no `env_file` and no credentials on purpose):
-
-```yaml
-  code-runner:
-    build:
-      context: ./runner
-    volumes:
-      - shared-data:/data
-    ports:
-      - "8002:8002"
-    mem_limit: 4g
-    cpus: 2
-```
+In [docker-compose.yml](../docker-compose.yml) the service is `runner`. It has no `env_file`, no credentials mount and no host port: only the backend calls it, at `http://runner:8002`. It sets no memory or CPU cap; `mem_limit` and `cpus` can be added to that service block.
 
 The image has numpy, pandas, scikit-learn, scipy, matplotlib, tqdm and CPU-only torch preinstalled (`base-requirements.txt`). Each run's venv can see them and pip counts them as installed, so a program that needs only those installs in under a second. Other versions or packages are downloaded; `PIP_EXTRA_INDEX_URL` in the image points at the CPU-only torch wheels so a pinned torch does not pull the CUDA build.
 

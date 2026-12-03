@@ -240,7 +240,87 @@ Agent 4 runs generated code on a small dataset. When the Writer repairs a bundle
 
 ### 6.1 Dataset agent
 
+Generated code needs data to run on. The dataset agent ([dataset_agent/](dataset_agent/)) prepares one small dataset for a generated codebase and describes it in a dataset card. It runs after Agent 3 has written the code, so the files can follow what that code reads. It is its own service because it calls a model and the Hugging Face Hub, and the runner must be able to do neither.
+
+It works in four steps and makes at most two model calls:
+
+1. **What does the code read?** One Gemini call reads the README and the Python files of `generated/<run_id>/` and returns a requirement: file names, format, delimiter, header, column names and types, label classes ([prompt](dataset_agent/src/prompts/dataset_requirement_v1.txt)). A program that creates its own data needs none, and the card has mode `none`.
+2. **Where does the data come from?** One Gemini call sees the requirement and what the Paper Skill says about the paper's datasets. It answers with a Hugging Face dataset and a column mapping, or asks for generated data ([prompt](dataset_agent/src/prompts/dataset_plan_v1.txt)).
+3. **Files.** From the Hub: at most 2,000 rows per file, sampled from a shuffled window of the first 20,000 rows of a split and read by streaming, so the dataset is never downloaded whole. Generated: a seeded generator driven by the column schema. Columns are renamed and ordered as the code expects, and delimited text is written with the delimiter and header the code splits on.
+4. **Card.** `dataset_card.json` is written next to the files.
+
+The model's plan is checked by code before it is used, and anything doubtful becomes generated data:
+
+| Situation                                                        | Result                                         |
+| ---------------------------------------------------------------- | ---------------------------------------------- |
+| Repository not on the Hub, private or gated                      | generated                                      |
+| No split given for an expected file                              | generated                                      |
+| Expected column missing after the mapping, or a nested value     | generated, available columns in the card notes |
+| Image or array data (`npz`)                                      | generated, the model is not asked              |
+| The model cannot be reached or returns an invalid plan           | generated                                      |
+
+Generated data is a stand-in for checking that the code runs end to end. Features depend on the label, and 20% of the rows get a random class, so a working model scores above chance but not perfectly. No model-written code is executed in this service.
+
+The card's `mode` tells the evaluation step (6.3) how far a result can be compared with the paper:
+
+| `mode`                 | Data                                         | Comparable with the paper |
+| ---------------------- | -------------------------------------------- | ------------------------- |
+| `paper_dataset_subset` | a sample of the dataset the paper used       | on a subset               |
+| `substitute_dataset`   | another real dataset for the same task       | no, same task only        |
+| `synthetic`            | generated from the column schema             | no                        |
+| `none`                 | the program makes its own data               | not decided (`unknown`)   |
+
+The card also lists every file with its rows, columns and label counts (for example `{"0": 1027, "1": 973}`), from which the evaluation computes what a predictor that ignores its input would score. It records the requirement that was used, the column mapping, the row and size caps, the seed and the reasons for any fallback.
+
+**Evidence.** Three runs on code that Agent 3 generated from real papers:
+
+| Run | What the code reads | Dataset agent's result |
+| --- | ------------------- | ---------------------- |
+| `35f1d36f300a`, sentiment classifier, 2026-11-30 | `train.txt` and `valid.txt`, tab-separated without a header, columns `text` and `label` | `substitute_dataset`: GLUE SST-2 from the Hub, 2,000 and 872 rows, written tab-separated without a header. Started with its `--data_dir` argument, the program trained on these files (validation accuracy 0.62) |
+| `eb7f5a624f05`, AdOGD logistic regression, 2026-12-01 ([record](docs/LOCAL_COMPOSE_VALIDATION.md)) | `train.csv` and `test.csv` with `x1`–`x4` and `label` | `synthetic`: 500 rows per file; test accuracy 0.766 against a majority share of 0.506 |
+| `66f5b00b0ef0`, sentiment classifier, 2026-12-03 | nothing: the program builds its own review corpus | `none`: a card without files, and the runner was given no dataset |
+
+In an earlier run on the first codebase the model chose a different substitute (Rotten Tomatoes), so the choice of a substitute dataset is not deterministic. The third run shows a limit of the whole flow rather than of this step: when Agent 3 writes a program that makes its own data, there is nothing to prepare, and the program scored 1.0 on its own corpus. The evaluation step marked that run `suspicious`.
+
+Limits: only Hub datasets stored as plain data files with flat columns can be fetched, so image data is always generated; the requirement is inferred from the code and is only as good as the code is explicit about its files. Request format, card fields, settings and tests: [dataset_agent/README.md](dataset_agent/README.md).
+
 ### 6.2 Code runner
+
+The code runner ([runner/](runner/)) executes one generated codebase once and records what happened. It does not judge the result. It has no model access and holds no credentials, because it is the only service that runs model-written code.
+
+One execution:
+
+1. **Resolve what to run.** The entry command comes from `entry_command` in Agent 3's `_generation_metadata.json`, the dependencies from `pyproject.toml`, the metrics from `metrics.json`. A request can override all three. Nothing runnable gives status `invalid_spec`.
+2. **Copy.** The code is copied to a scratch folder on local disk and hashed (`code_sha256`); Agent 3's own bookkeeping files are left out. The dataset is copied to `data/` in that folder and `P2B_DATA_DIR` points at it. `generated/<run_id>/` is never changed.
+3. **Install.** A fresh virtual environment per execution, then the project's dependency list. The image already contains numpy, pandas, scikit-learn, scipy, matplotlib, tqdm and CPU-only torch, and the environment can see them, so a project that needs only those installs in about a second.
+4. **Run** the entry command with a timeout (default 600 s; 300 s for the install).
+5. **Record.** `result.json`, the three log files, the metrics file and other small files the program created, and a copy of the dataset card go to `executions/<run_id>/<execution_id>/`. The scratch folder is deleted.
+
+Isolation of the program:
+
+| Measure            | Detail                                                                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| No credentials     | The container has no Google credentials file and no `.env`. On Cloud Run it has its own service account without Vertex AI or Secret Manager roles |
+| Separate OS user   | The program and its dependency install run as an unprivileged `sandbox` user. The service itself can write to `/data`; the program cannot         |
+| Clean environment  | The child process gets a fixed `PATH`, its own `HOME` and temp folder, and `P2B_DATA_DIR`; no variable of the service is passed on                 |
+| Own process group  | At the timeout the whole group gets SIGTERM, then SIGKILL after 5 s; child processes left behind after a normal exit are killed too               |
+| Limits             | Largest file the program may write (1 GB), no core dumps, optional caps on memory and process count                                               |
+| Capped logs        | Each log file stops at 2 MB; the rest is dropped and marked                                                                                       |
+| One at a time      | Executions are queued and run one after another                                                                                                   |
+
+Not covered: the program has network access, because installing dependencies needs it, and it can read other runs under `/data`. The write protection of `/data` relies on file ownership, which holds on a Docker volume. Memory is not capped by default.
+
+The result is one of `succeeded`, `failed` (non-zero exit), `timeout`, `install_failed`, `invalid_spec` or `error` (the runner itself failed). `result.json` (`execution_v1`) holds the status, the command that ran and where it came from, exit code and duration of the install and the run, the last 4,000 bytes of each log, the last Python traceback (`error_summary`), the parsed metrics file unchanged (`metrics_raw`), the files the program created and the limits that applied. A program can succeed without metrics: the status is `succeeded` and `metrics_error` says the file was not written. Whether that is acceptable is decided in 6.3.
+
+A repaired codebase has a new `run_id`, and its dataset stays under the first run of the experiment. The backend sends that run's id as `dataset_run_id`; the runner accepts it when it is the run's `parent_run_id` or `experiment_id`.
+
+**Evidence.**
+
+- *Real request, 2026-12-03, local Compose stack built from this branch.* `POST /pipeline` with one paper returned 200 after 5 min 18 s. The runner executed the first codebase (`66f5b00b0ef0`: install 0.6 s, run 14.1 s, `succeeded`, 13 metrics read from `metrics.json`). The evaluation called it `suspicious`, Agent 3 repaired it, and the runner executed the repaired codebase under its new `run_id` (`5897cb6b746a`: install 0.6 s, run 14.1 s, `succeeded`).
+- *Dataset of a repaired run, same stack.* A request for `5897cb6b746a` with the dataset of its own experiment was accepted and the card was copied into the execution folder; the same request with a dataset of another experiment was refused with 422.
+- *Isolation, checked inside the container.* On 2026-12-03 the running container had no `/secrets` mount and no Google, GitHub or token variable. On 2026-11-30 a probe program run through the runner reported the `sandbox` user without supplementary groups, saw none of the service's variables, and could not write to `/data` or to the service's code. After a timeout no process of the program was left.
+
+API, all result fields, settings and tests: [runner/README.md](runner/README.md).
 
 ### 6.3 Evaluation
 
@@ -564,7 +644,7 @@ Response (`200`): the evaluation report shown in section 6.3. The fields a calle
 | Level       | What it covers                                                                                                                                                                                             | Where                                                                                                                                      |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | Unit        | One function or one guard: resource names the model made up are dropped, an invalid decision falls back, unsafe file paths are rejected, metrics are flattened, the baseline is computed from label counts | `backend/tests/test_purpose_agent.py`, `test_code_agent.py`, `test_llm.py`, `test_result_evaluator.py`; `agent1/tests/`; `finetune/tests/` |
-| Integration | A request through the HTTP API, with the code behind it running against files on disk: status codes, the ZIP download, the evaluation endpoint                                                             | `backend/tests/test_api.py`, `test_result_evaluator.py`; `paper_processor/tests/`; `runner/tests/`; `dataset_agent/tests/`                 |
+| Integration | A request through the HTTP API, with the code behind it running against files on disk: status codes, the ZIP download, the evaluation endpoint, an execution started and followed through the runner API       | `backend/tests/test_api.py`, `test_result_evaluator.py`; `paper_processor/tests/`; `runner/tests/`; `dataset_agent/tests/`                 |
 | Browser E2E | A headless Chromium uses the real Streamlit frontend like a user (upload, progress, result tabs, ZIP download, error, fallback, reset) against a backend stub with fixed answers |
 
 The evaluation tests use real output of the two other Agent 4 services as input. The six `result.json` files and the dataset card in [backend/tests/fixtures/agent4/](backend/tests/fixtures/agent4/) were written by the code runner and the dataset agent on their own fixture programs (a successful run with metrics, a successful run without metrics, a crash, a timeout, a failed install, a codebase without an entry point). The README in that folder lists the commands. If one of those services changes the shape of its output, these tests are where it shows.
@@ -601,6 +681,8 @@ The current commit's CI summaries report coverage; `coverage.xml` and JUnit arti
 | [backend/tests/test_llm.py](backend/tests/test_llm.py)                             | Provider switch and configuration errors                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | [backend/tests/test_llm_openai.py](backend/tests/test_llm_openai.py) | OpenAI provider: client setup, JSON request format, three attempts on unreadable answers |
 | [backend/tests/test_result_evaluator.py](backend/tests/test_result_evaluator.py)   | Agent 4 evaluation. Rules: each unsuccessful runner status gives `failed` with the right stage and no model call; a runner error is `inconclusive`; missing or NaN metrics are `suspicious`; comparability per dataset mode; baseline from the test split. Model answer: invented fact ids and duplicates dropped, quotes attached by code, unreadable verdict not treated as a pass, suggestions cleaned and capped. Selection of the newest execution; unknown, unfinished and unsafe ids. `POST /evaluations`: 200, 404, 409, 422, 500 |
+| [runner/tests/](runner/tests/) | Code runner. Small fixture programs run as real child processes: success with metrics, crash with traceback, hang killed at the timeout together with its child processes, output above the log cap, no entry point, entry command from the metadata. Secrets of the service absent from the program's environment, paths that leave the run folder rejected, dependency list read from `pyproject.toml`, `requirements.txt` or Poetry sections. `POST /executions`: 202 then polling of status and logs by offset, `wait`, 404, 422, a revised run using the dataset of its experiment |
+| [dataset_agent/tests/](dataset_agent/tests/) | Dataset agent, with a fake model and a fake Hub. Requirement from the request, the metadata or the code; unsafe paths and unknown formats rejected. Plan checks: unknown repository, missing split, missing column, invalid answer and unreachable model all fall back to generated data. Hub sample with column mapping and row cap; generated data matches the schema and repeats with the same seed; delimiter and header of text files; card contents. `POST /datasets`: 200, reuse of an existing dataset, 404, 422, 502 |
 | [paper_processor/tests/](paper_processor/tests/)                                   | `/process` with a fake Agent 1: caching by `pipeline_version`, corrupt cache rebuilt, file layout, 400/502 handling (unparsable PDF, Agent 1 without resources), `/health`                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | [agent1/tests/](agent1/tests/)                                                     | Outline/unit cutting, merge, metadata, end-to-end run with a fake model                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | [finetune/tests/](finetune/tests/)                                                 | Pipeline steps, evaluation harness, judge, test-set loader                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -941,6 +1023,9 @@ The screenshot was taken with an identity token in the request; the services cur
 ## 17. Limitations and next steps
 
 - **Automated browser tests use a backend stub.** CI drives the real frontend in Chromium (section 10), but not the backend, processor, dataset agent and runner behind it. A browser run across all five services with real models is manual: the [local Compose run and screenshots](docs/LOCAL_COMPOSE_VALIDATION.md). The stream's stop-on-disconnect path is not covered by a test.
+- **Generated code can avoid the prepared data.** Agent 3 is told to read data from `P2B_DATA_DIR`, but for some purposes it writes a program that makes its own data. The dataset agent then prepares nothing and the result says little; in the 2026-12-03 run (section 6.2) the evaluation marked this `suspicious` and the repair did not change it. Stating the expected files and columns in the purpose, as in the [local validation run](docs/LOCAL_COMPOSE_VALIDATION.md), avoids it.
+- **The sandbox is a separate OS user, not a separate machine.** The generated program has network access and can read other runs in the shared data folder; memory is capped only if the container is (sections 6.2 and [runner/README.md](runner/README.md)).
+- **Dataset choice.** Only Hub datasets with flat columns are fetched, image data is always generated, and the choice of a substitute dataset varies between runs (section 6.1).
 - **Evaluator fallback.** If the Evaluator fails, `/pipeline` reports the evaluation error and uses the Runner checks to decide whether to repair.
 - **Real-paper checks are small-scale.** Cloud and local runs now include Agent 3 code generated from real papers, alongside the fixture-based automated tests. The [local AdOGD browser run](docs/LOCAL_COMPOSE_VALIDATION.md) completed with execution `succeeded` and evaluation `ok`. These examples use synthetic data and do not establish benchmark reproduction or evaluator accuracy across papers.
 - **`ok` means the code appears to work.** The run is short and on a small dataset. On generated data the only reference is the floor of a predictor that ignores its input; the paper's numbers are shown for context and not compared.
