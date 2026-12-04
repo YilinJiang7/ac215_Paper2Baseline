@@ -131,6 +131,9 @@ A successful exit and evaluation `ok` are separate signals. Synthetic data is
 
 ## 7. Frontend
 
+**Cloud frontend:** [Open Paper2Baseline](https://frontend-62fjn5gcrq-uc.a.run.app/).
+For local access, start Compose and use the frontend URL in [section 4](#4-setup-and-local-run).
+
 1. Enter an experiment purpose, upload PDFs, then select **Generate baseline**.
 2. Follow real backend stage events and connection heartbeats. Progress counts
    completed/skipped stages, not estimated time remaining.
