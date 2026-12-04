@@ -34,7 +34,7 @@ A request can override the command, dependency file and metrics path, so a codeb
 
 | Measure | Detail |
 |---|---|
-| No credentials in the container | No ADC file, no `.env`. On Cloud Run the service has its own service account, whose only role is object access to the `runtime/` folder of the bucket that holds `/data`; it has no Vertex AI and no Secret Manager role (see the [Cloud Run configuration](../docs/OPERATIONS.md#15-deployment-on-cloud-run)). |
+| No credentials in the container | No ADC file, no `.env`. On Cloud Run the service has its own service account, whose only role is object access to the `runtime/` folder of the bucket that holds `/data`; it has no Vertex AI and no Secret Manager role (see the [Cloud Run configuration](../docs/OPERATIONS.md#deployment-on-cloud-run)). |
 | Separate OS user | In the image the program and its dependency install run as the unprivileged `sandbox` user (`RUNNER_SANDBOX_USER`). The service itself is root so that it can write to the shared `/data` volume; the program cannot. |
 | Clean environment | The child gets a fixed `PATH`, its own `HOME` and `TMPDIR`, and `P2B_DATA_DIR`. No variable of the service is inherited except locale and proxy settings. |
 | Own process group | At the timeout the whole group gets SIGTERM, then SIGKILL after `RUNNER_KILL_GRACE` seconds. Child processes left behind after a normal exit are killed too. |

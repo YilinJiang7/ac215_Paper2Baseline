@@ -5,7 +5,7 @@ The MS4 local startup and deliverable map are in the [README](../README.md).
 Run shell commands from the repository root unless a component directory is
 specified. Historical MS3 settings and commands are labelled separately below.
 
-## 11. Monitoring
+## Monitoring
 
 The processor and the backend write their logs to stdout/stderr in one format, `%(asctime)s %(levelname)s [service] %(message)s`; Cloud Run forwards both streams to **Cloud Logging**. What is logged:
 
@@ -35,19 +35,19 @@ resource.type="cloud_run_revision" resource.labels.service_name="backend" textPa
 
 shows one line per Agent 2 / Agent 3 model call. Our lines are plain text, so Cloud Logging stores them with severity `DEFAULT` (the `*` in the screenshot) and the level is part of the text: `textPayload:" ERROR "` finds our own error lines, including `llm_call failed`. `severity>=ERROR` finds the request log entries that Cloud Run writes for 5xx responses. Token counts per call make the cost of a request visible: the sample run used about 40k input and 32k output tokens across seven backend calls.
 
-**Evidence — Cloud Logging:** the query above in Logs Explorer on the deployed backend, covering the 24 hours before the historical screenshot: 21 `llm_call` lines, one per model call. The expanded line is from the 2026-11-10 run through the deployed frontend (run ID `722925327a44`, section 8): Gemini 3.8 Flash on Vertex AI, 5.3 s, 611 input and 68 output tokens. The `[agent-backend]` tag is the logger name, which is the same locally and on Cloud Run.
+**Evidence — Cloud Logging:** the query above in Logs Explorer on the deployed backend, covering the 24 hours before the historical screenshot: 21 `llm_call` lines, one per model call. The expanded line is from the 2026-11-10 run through the deployed frontend (run ID `722925327a44`, [API reference](API.md)): Gemini 3.8 Flash on Vertex AI, 5.3 s, 611 input and 68 output tokens. The `[agent-backend]` tag is the logger name, which is the same locally and on Cloud Run.
 
 ![Cloud Logging: llm_call lines from the deployed backend](images/cloud-logging.png)
 
-Training and evaluation runs are tracked separately in W&B (sections 12 and 13).
+Training and evaluation runs are tracked separately in W&B ([Training](#training-fine-tuning-the-agent-1-summarizer) and [Evaluation](#evaluation-base-vs-tuned) below).
 
-## 12. Training: fine-tuning the Agent 1 summarizer
+## Training: fine-tuning the Agent 1 summarizer
 
 Agent 1 step 2 summarizes one paper unit (a section or subsection) into `summary`, `facts` with source quotes and `secondary_tags`. We fine-tune **Gemini 3.5 Flash-Lite** on Vertex AI (PEFT/LoRA, adapter size 4, 2 epochs, location `us`) to do this the way the teacher model, Gemini 3.8 Flash with thinking, does. Training examples are teacher labels in the `unit_v1` format: 211 train and 56 validation units from 24 papers (one train unit whose teacher label failed is left out); the 6 test papers never enter tuning.
 
 Full details, settings and rationale: [finetune/README.md](../finetune/README.md).
 
-The training data comes before tuning: [finetune_data/](../finetune_data) selects and verifies the 30 papers and splits them by paper (seed 215, 18 / 6 / 6); Agent 1 step 1 cuts them into 329 units; [finetune/src/label_units.py](../finetune/src/label_units.py) labels each unit with the teacher (328 of 329 succeeded; one CQL unit failed because of control characters in its math text); and `build_jsonl.py` turns the train and validation labels into Vertex AI tuning files. All of these outputs are published under `gs://paper2baseline-data-2026/datasets/finetune-v1/` and tracked with DVC, so `dvc pull` at the repository root fetches them without calling any model (section 16).
+The training data comes before tuning: [finetune_data/](../finetune_data) selects and verifies the 30 papers and splits them by paper (seed 215, 18 / 6 / 6); Agent 1 step 1 cuts them into 329 units; [finetune/src/label_units.py](../finetune/src/label_units.py) labels each unit with the teacher (328 of 329 succeeded; one CQL unit failed because of control characters in its math text); and `build_jsonl.py` turns the train and validation labels into Vertex AI tuning files. All of these outputs are published under `gs://paper2baseline-data-2026/datasets/finetune-v1/` and tracked with DVC, so `dvc pull` at the repository root fetches them without calling any model ([Data and prompt versioning](#data-and-prompt-versioning)).
 
 Reproduce a run from `finetune/`:
 
@@ -68,7 +68,7 @@ Each submission is recorded in [finetune/runs/](../finetune/runs) (job name, dat
 
 ![W&B run config](images/wandb-tuning-config.png)
 
-## 13. Evaluation: base vs tuned
+## Evaluation: base vs tuned
 
 [finetune/src/evaluate.py](../finetune/src/evaluate.py) runs the base and the tuned summarizer on held-out units, checks every fact quote against the source text, computes tag F1, and asks a judge model (Gemini 3.8 Flash) to score faithfulness and detail coverage. Results are logged to W&B with the full inputs, raw responses and judge explanations. Method, metrics and caveats: [docs/hezi_evaluation.md](hezi_evaluation.md).
 
@@ -85,7 +85,7 @@ On the 12-unit human-checked gold set ([saved summary](hezi_evaluation_results.j
 
 The tuned model covers more of the gold facts at slightly lower quote validity; the [61-unit test run](hezi_test_evaluation_results.json) gives a similar picture (higher detail coverage and teacher agreement, lower precision of retained facts). These are trade-offs on a small sample, not a demonstrated general win.
 
-## 14. ML pipeline on Vertex AI
+## ML pipeline on Vertex AI
 
 [pipeline/](../pipeline) defines a Vertex AI Pipeline (Kubeflow Pipelines v2) with the data steps and the tuning job:
 
@@ -104,11 +104,11 @@ uv run python run.py --skip-tuning     # data steps only
 
 Details, image build and options: [pipeline/README.md](../pipeline/README.md).
 
-**Evidence — pipeline run** `paper2baseline-summarizer-20261109223531` in the Vertex AI console: all five steps completed. The data steps rebuilt the tuning files from the published labels, and they matched the files used for the tuned model in section 12 (211 train, 56 validation). The tune step then started tuning job `6690027977226321920` with the same settings (2 epochs, adapter size 4). Its W&B run `tune-6690027977226321920` logged the same training and validation loss at every step as `tune-6959540267426775040` (validation loss 0.457 → 0.379), so the pipeline reproduces that training run. The application keeps using the endpoint from section 12.
+**Evidence — pipeline run** `paper2baseline-summarizer-20261109223531` in the Vertex AI console: all five steps completed. The data steps rebuilt the tuning files from the published labels, and they matched the files used for the tuned model in the [training section](#training-fine-tuning-the-agent-1-summarizer) (211 train, 56 validation). The tune step then started tuning job `6690027977226321920` with the same settings (2 epochs, adapter size 4). Its W&B run `tune-6690027977226321920` logged the same training and validation loss at every step as `tune-6959540267426775040` (validation loss 0.457 → 0.379), so the pipeline reproduces that training run. The application keeps using the endpoint from the training section.
 
 ![Vertex AI pipeline run](images/vertex-pipeline.png)
 
-## 15. Deployment on Cloud Run
+## Deployment on Cloud Run
 
 All five application services have been deployed and exercised on Cloud Run.
 Full cloud deployment exceeds the MS4 local deployment-ready requirement;
@@ -183,12 +183,12 @@ The original system ran as three Cloud Run services in `us-central1`, one per Do
 | Concurrency     | 1                                                                                                       | 1                                                                                                              | default (80)  |
 | Instances       | 0–2                                                                                                     | 0–2                                                                                                            | 0–2           |
 | Storage         | bucket mounted at `/data`                                                                               | bucket mounted at `/data`                                                                                      | none          |
-| Environment     | `GOOGLE_CLOUD_PROJECT`, `DATA_ROOT=/data/runtime`, `AGENT1_UNIT_MODEL` (tuned endpoint from section 12) | `GOOGLE_CLOUD_PROJECT`, `DATA_ROOT=/data/runtime`, `PAPER_PROCESSOR_URL`, `GITHUB_TOKEN` (from Secret Manager) | `BACKEND_URL` |
+| Environment     | `GOOGLE_CLOUD_PROJECT`, `DATA_ROOT=/data/runtime`, `AGENT1_UNIT_MODEL` (tuned endpoint from the training section) | `GOOGLE_CLOUD_PROJECT`, `DATA_ROOT=/data/runtime`, `PAPER_PROCESSOR_URL`, `GITHUB_TOKEN` (from Secret Manager) | `BACKEND_URL` |
 
 Why these settings:
 
 - **Service account.** All three run as `paper2baseline-runtime@paper2baseline.iam.gserviceaccount.com`, which has Vertex AI User and object access on the data bucket, so no credentials file is baked into an image.
-- **Timeout 900 s.** One end-to-end request took 5 min 27 s locally (section 8), above Cloud Run's 300 s default. The frontend waits up to 600 s for the backend.
+- **Timeout 900 s.** One end-to-end request took 5 min 27 s locally ([API reference](API.md)), above Cloud Run's 300 s default. The frontend waits up to 600 s for the backend.
 - **Concurrency 1** for the processor and backend: each pipeline request is long and memory-heavy, so an instance handles one at a time and Cloud Run adds instances (up to 2) instead.
 - **Shared storage.** Paper Skills, uploaded PDFs and generated code live in the Cloud Storage bucket `paper2baseline-data-2026`, mounted at `/data` in both the processor and the backend (Cloud Storage FUSE volume, second-generation execution environment). With `DATA_ROOT=/data/runtime`, files written by the processor are visible to the backend, and generated code can still be downloaded after an instance shuts down.
 - **Service URLs.** `PAPER_PROCESSOR_URL` and `BACKEND_URL` point to the deployed services instead of the Docker Compose service names.
@@ -298,7 +298,7 @@ The screenshot was taken with an identity token in the request; the services cur
 
 ![Cloud Run backend and paper processor answering /health](images/cloud-run-curl.png)
 
-## 16. Data and prompt versioning
+## Data and prompt versioning
 
 - **Dataset and training data (DVC).** [dvc.yaml](../dvc.yaml) defines four stages: `papers` (select and download), `outline` (Agent 1 step 1 units), `label` (teacher labels) and `build_jsonl` (tuning files). Each stage lists the code and prompt files it depends on, and [dvc.lock](../dvc.lock) pins the hash of every output. The outputs were produced by the scripts above and recorded with `dvc commit`; the remote is `gs://paper2baseline-data-2026/dvc-store`.
 

@@ -4,7 +4,7 @@ Requests, response fields, error codes and the MS4 result screenshot.
 Commands below run from the repository root with the configured local ports.
 See [setup](../README.md#4-setup-and-local-run) and [architecture](ARCHITECTURE.md).
 
-## 8. API
+## API
 
 `POST /pipeline/stream` accepts the same multipart input as `/pipeline` and
 returns newline-delimited JSON (`application/x-ndjson`). Events are `progress`
@@ -129,7 +129,7 @@ curl -sS -X POST http://localhost:8000/evaluations \
   -d '{"run_id": "2aa20574c5b8"}'
 ```
 
-Response (`200`): the evaluation report shown in [the evaluation contract](AGENT_WORKFLOWS.md#63-evaluation). The fields a caller needs are `verdict` (`ok`, `suspicious`, `failed`, `inconclusive`), `needs_repair`, `reason` and `suggestions`. The report is also stored under `evaluations/`; calling the endpoint again evaluates again and replaces it.
+Response (`200`): the evaluation report shown in [the evaluation contract](AGENT_WORKFLOWS.md#evaluation). The fields a caller needs are `verdict` (`ok`, `suspicious`, `failed`, `inconclusive`), `needs_repair`, `reason` and `suggestions`. The report is also stored under `evaluations/`; calling the endpoint again evaluates again and replaces it.
 
 | Code  | When                                                                               |
 | ----- | ---------------------------------------------------------------------------------- |
