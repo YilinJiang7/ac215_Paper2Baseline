@@ -95,7 +95,7 @@ The components are `backend`, `paper_processor`, `runner`, `dataset_agent`, `age
 
 ```bash
 for c in backend paper_processor runner dataset_agent agent1 finetune; do
-  (cd "$c" && uv sync --frozen --group dev && uv run pytest -q) || exit 1
+  (cd "$c" && uv sync --frozen --group dev && uv run pytest -q) || break
 done
 (cd frontend && uv sync --frozen && uv run python -m unittest discover -s tests -v)
 ```

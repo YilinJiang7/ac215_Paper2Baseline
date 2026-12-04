@@ -3,7 +3,7 @@
 Detailed generation, dataset, Runner and evaluation contracts, with recorded
 examples. For setup and the MS4 submission overview, see the [README](../README.md).
 
-## 5. Agent 3: executable output and revision
+## Agent 3: executable output and revision
 
 Generated ZIPs include a root `main.py`, a `pyproject.toml` with runtime dependencies, and a README with setup and launch instructions. Generation metadata exposes the Runner's argument array as `entry_command`, for example `["python", "main.py", "--split", "test"]`. Programs that need prepared data read `P2B_DATA_DIR`. Evaluation commands write their computed metrics to `metrics.json`.
 
@@ -13,11 +13,11 @@ A repairable execution failure, invalid required metrics, or a successful execut
 
 See [docs/writer_reviewer.md](writer_reviewer.md) for the metadata and feedback contract.
 
-## 6. Agent 4: dataset, execution, evaluation
+## Agent 4: dataset, execution, evaluation
 
 Agent 4 runs generated code on a small dataset. When the Writer repairs a bundle, the Runner checks the new version on the same dataset. A finished execution can be submitted to the evaluation endpoint for a verdict and a comparison with paper results. The three steps are separate so that the step that executes model-written code has no credentials and no model access.
 
-### 6.1 Dataset agent
+### Dataset agent
 
 Generated code needs data to run on. The dataset agent ([dataset_agent/](../dataset_agent)) prepares one small dataset for a generated codebase and describes it in a dataset card. It runs after Agent 3 has written the code, so the files can follow what that code reads. It is its own service because it calls a model and the Hugging Face Hub, and the runner must be able to do neither.
 
@@ -63,7 +63,7 @@ In an earlier run on the first codebase the model chose a different substitute (
 
 Limits: only Hub datasets stored as plain data files with flat columns can be fetched, so image data is always generated; the requirement is inferred from the code and is only as good as the code is explicit about its files. Request format, card fields, settings and tests: [dataset_agent/README.md](../dataset_agent/README.md).
 
-### 6.2 Code runner
+### Code runner
 
 The code runner ([runner/](../runner)) executes one generated codebase once and records what happened. It does not judge the result. It has no model access and holds no credentials, because it is the only service that runs model-written code.
 
@@ -101,7 +101,7 @@ A repaired codebase has a new `run_id`, and its dataset stays under the first ru
 
 API, all result fields, settings and tests: [runner/README.md](../runner/README.md).
 
-### 6.3 Evaluation
+### Evaluation
 
 The runner records what happened and does not judge it. The evaluation step reads that record and answers three questions: did the code work, can its numbers be compared with the paper, and should Agent 3 revise the code. It is a module of the agent backend, [backend/src/result_evaluator.py](../backend/src/result_evaluator.py), called directly by the pipeline and exposed through `POST /evaluations` (see the [API reference](API.md)).
 
@@ -199,7 +199,7 @@ For the second case the model suggested checking that the text features reach th
 
 All fields are described in [docs/agent4_evaluation.md](agent4_evaluation.md).
 
-## 7. Frontend
+## Frontend
 
 The Streamlit frontend accepts PDFs and an experiment purpose, then calls
 `POST /pipeline/stream` by default, with `/pipeline` as the legacy fallback. Results have four tabs: Paper Skills, Relevance, Code & download,
@@ -239,15 +239,15 @@ uv run python -m unittest discover -s tests -v
 
 These tests cover rendering and interactions without a browser. Browser
 end-to-end tests in [e2e/](../e2e) drive this frontend in headless Chromium
-against a backend stub (section 9); a browser run against all five real
+against a backend stub ([tests](TESTING.md)); a browser run against all five real
 services is in the [Compose validation record](LOCAL_COMPOSE_VALIDATION.md).
 
-## 17. Limitations and next steps
+## Limitations and next steps
 
-- **Automated browser tests use a backend stub.** CI drives the real frontend in Chromium (section 10), but not the backend, processor, dataset agent and runner behind it. A browser run across all five services with real models is manual: the [local Compose run and screenshots](LOCAL_COMPOSE_VALIDATION.md). The stream's stop-on-disconnect path is not covered by a test.
-- **Generated code can avoid the prepared data.** Agent 3 is told to read data from `P2B_DATA_DIR`, but for some purposes it writes a program that makes its own data. The dataset agent then prepares nothing and the result says little; in the 2026-12-03 run (section 6.2) the evaluation marked this `suspicious` and the repair did not change it. Stating the expected files and columns in the purpose, as in the [local validation run](LOCAL_COMPOSE_VALIDATION.md), avoids it.
-- **The sandbox is a separate OS user, not a separate machine.** The generated program has network access and can read other runs in the shared data folder; memory is capped only if the container is (sections 6.2 and [runner/README.md](../runner/README.md)).
-- **Dataset choice.** Only Hub datasets with flat columns are fetched, image data is always generated, and the choice of a substitute dataset varies between runs (section 6.1).
+- **Automated browser tests use a backend stub.** CI drives the real frontend in Chromium ([CI](../README.md#10-continuous-integration)), but not the backend, processor, dataset agent and runner behind it. A browser run across all five services with real models is manual: the [local Compose run and screenshots](LOCAL_COMPOSE_VALIDATION.md). The stream's stop-on-disconnect path is not covered by a test.
+- **Generated code can avoid the prepared data.** Agent 3 is told to read data from `P2B_DATA_DIR`, but for some purposes it writes a program that makes its own data. The dataset agent then prepares nothing and the result says little; in the 2026-12-03 run ([Code runner](#code-runner)) the evaluation marked this `suspicious` and the repair did not change it. Stating the expected files and columns in the purpose, as in the [local validation run](LOCAL_COMPOSE_VALIDATION.md), avoids it.
+- **The sandbox is a separate OS user, not a separate machine.** The generated program has network access and can read other runs in the shared data folder; memory is capped only if the container is ([Code runner](#code-runner) and [runner/README.md](../runner/README.md)).
+- **Dataset choice.** Only Hub datasets with flat columns are fetched, image data is always generated, and the choice of a substitute dataset varies between runs ([Dataset agent](#dataset-agent)).
 - **Evaluator fallback.** If the Evaluator fails, `/pipeline` reports the evaluation error and uses the Runner checks to decide whether to repair.
 - **Real-paper checks are small-scale.** Cloud and local runs now include Agent 3 code generated from real papers, alongside the fixture-based automated tests. The [local AdOGD browser run](LOCAL_COMPOSE_VALIDATION.md) completed with execution `succeeded` and evaluation `ok`. These examples use synthetic data and do not establish benchmark reproduction or evaluator accuracy across papers.
 - **`ok` means the code appears to work.** The run is short and on a small dataset. On generated data the only reference is the floor of a predictor that ignores its input; the paper's numbers are shown for context and not compared.

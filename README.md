@@ -73,12 +73,10 @@ docker compose ps
 | Backend / Swagger | http://127.0.0.1:8000/docs | `P2B_BACKEND_PORT=8000` |
 | Paper Processor / Swagger | http://127.0.0.1:8001/docs | `P2B_PROCESSOR_PORT=8001` |
 
-Host ports bind to localhost. If occupied, change these settings before startup;
-this workstation and the documented acceptance run use **8502 / 8800 / 8801**.
-Its frontend is http://127.0.0.1:8502/, backend Swagger is
-http://127.0.0.1:8800/docs, and processor Swagger is http://127.0.0.1:8801/docs.
-Internal service URLs
-stay unchanged. Health checks and dependency ordering wait for readiness.
+Host ports bind to localhost. If one is occupied, change these settings before
+startup; the [documented acceptance run](docs/LOCAL_COMPOSE_VALIDATION.md) used
+8502 / 8800 / 8801. Internal service URLs stay unchanged. Health checks and
+dependency ordering wait for readiness.
 
 ```bash
 # Use your configured host ports if different from the defaults.
@@ -86,14 +84,6 @@ curl --fail http://127.0.0.1:8501/_stcore/health
 curl --fail http://127.0.0.1:8000/health
 curl --fail http://127.0.0.1:8001/health
 docker compose logs --tail=100
-```
-
-For this workstation's configured ports, use:
-
-```bash
-curl --fail http://127.0.0.1:8502/_stcore/health
-curl --fail http://127.0.0.1:8800/health
-curl --fail http://127.0.0.1:8801/health
 ```
 
 **Stop when finished:** `docker compose down` preserves the shared volume and
@@ -191,7 +181,7 @@ no cloud credentials are needed to run them.
 ```bash
 # From the repository root: service and library tests.
 for c in backend paper_processor runner dataset_agent agent1 finetune; do
-  (cd "$c" && uv sync --frozen --group dev && uv run pytest -q) || exit 1
+  (cd "$c" && uv sync --frozen --group dev && uv run pytest -q) || break
 done
 (cd frontend && uv sync --frozen && uv run python -m unittest discover -s tests -v)
 
@@ -215,28 +205,32 @@ all five images. Backend, processor, Dataset Agent and Runner each enforce
 and `test-results-*` artifacts contain coverage/JUnit reports; `e2e-artifacts`
 contains browser screenshots and server logs. CI does not deploy to GCP.
 
-**Test scope:** browser CI drives the real frontend against a **backend stub**.
-The five-real-service browser run is manual and documented separately. Generated
-code may ignore the prepared data, evaluation is partly model-based, and the
-Runner is process/container containment with network access, not VM isolation.
-Long requests have progress events but no durable job/resume API. See
-[detailed limitations](docs/AGENT_WORKFLOWS.md#17-limitations-and-next-steps).
-
-**MS4 deliverable map**
+## 11. Milestone 4 deliverables
 
 | Requirement | Evidence |
 |---|---|
 | Application Design Document | [Architecture, MS1/MS2 mockups, user flow, data-flow and sequence diagrams](docs/ARCHITECTURE.md) |
 | APIs & Frontend Implementation | [Local setup](#4-setup-and-local-run), [frontend screenshot](#7-frontend), [API reference](docs/API.md), component Dockerfiles and Compose |
 | Continuous Integration Setup | [Workflow](.github/workflows/ci.yml) and [Actions results](https://github.com/YilinJiang7/ac215_Paper2Baseline/actions) |
-| Automated Testing Implementation | [Service/frontend suites and browser tests](docs/TESTING.md#3-kinds-of-tests); coverage gates above |
+| Automated Testing Implementation | [Service/frontend suites and browser tests](docs/TESTING.md#3-kinds-of-tests); coverage gates in [section 10](#10-continuous-integration) |
 | Test Documentation | [Tools, strategy and manual test instructions](docs/TESTING.md) |
 
-**Further reference:** [Monitoring, training, evaluation, Vertex Pipeline, Cloud Run and versioning](docs/OPERATIONS.md).
-Cloud Run deployments have also been exercised; MS4's core acceptance evidence is
+## 12. Limitations and further reference
+
+Browser CI drives the real frontend against a **backend stub**.
+The five-real-service browser run is manual and documented separately. Generated
+code may ignore the prepared data, evaluation is partly model-based, and the
+Runner is process/container containment with network access, not VM isolation.
+Long requests have progress events but no durable job/resume API. See
+[detailed limitations](docs/AGENT_WORKFLOWS.md#limitations-and-next-steps).
+
+Monitoring, training, evaluation, the Vertex Pipeline, Cloud Run and versioning
+are covered in [docs/OPERATIONS.md](docs/OPERATIONS.md). Cloud Run deployments have also been exercised; MS4's core acceptance evidence is
 local Compose. Supporting records and historical MS3 commands remain in that reference.
 
-**Team** (main responsibility in Milestone 4):
+## 13. Team
+
+Main responsibility in Milestone 4:
 
 | Member        | Main responsibility                                                                                       |
 | ------------- | --------------------------------------------------------------------------------------------------------- |
