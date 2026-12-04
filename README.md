@@ -203,7 +203,7 @@ all five images. Backend, processor, Dataset Agent and Runner each enforce
 
 **CI result** passes only when every required job passes. Actions job summaries
 and `test-results-*` artifacts contain coverage/JUnit reports; `e2e-artifacts`
-contains browser screenshots and server logs. CI does not deploy to GCP.
+contains browser screenshots and server logs.
 
 ## 11. Milestone 4 deliverables
 
