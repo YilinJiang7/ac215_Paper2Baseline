@@ -236,7 +236,7 @@ Long requests have progress events but no durable job/resume API. See
 Cloud Run deployments have also been exercised; MS4's core acceptance evidence is
 local Compose. Supporting records and historical MS3 commands remain in that reference.
 
-**Team** (main responsibility in Milestone 4; everyone can speak to every part):
+**Team** (main responsibility in Milestone 4):
 
 | Member        | Main responsibility                                                                                       |
 | ------------- | --------------------------------------------------------------------------------------------------------- |
