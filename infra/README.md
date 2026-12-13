@@ -12,7 +12,7 @@ flowchart LR
     B --> P[Paper processor + Agent 1 :8001]
     B --> D[Dataset agent :8003]
     B --> R[Code runner :8002]
-    P --- V[(Shared /data PVC)]
+    P --- V[(Shared bucket runtime prefix)]
     D --- V
     R --- V
     B --- V
@@ -21,11 +21,13 @@ flowchart LR
     B --> AI
 ```
 
-All four data services use one ReadWriteOnce PVC **on the same labelled node**. This preserves the application's existing file-based handoffs. ReadWriteOnce supports several pods on one node; it does not support concurrent writers on different nodes. `dataset-agent` can be scaled within this node's capacity. This is a single-node course deployment, with downtime during node maintenance; it does not demonstrate high availability or distributed storage. A production multi-node deployment needs RWX storage or changes to the application's storage API.
+All four data services mount `gs://paper2baseline-data-2026/runtime/` at `/data` through the GKE Cloud Storage FUSE CSI driver. The model-runtime Google service account and the runner Kubernetes identity have Storage Object User access on that managed folder only, plus bucket-level `roles/storage.legacyBucketReader` for the managed sidecar’s unprefixed bucket probe. That metadata/list role does not include `storage.objects.get/create/update/delete`; file-content access outside `runtime/` is not granted. The frontend has no storage permissions or mount. No new bucket is created and existing objects are not overwritten. `DATA_ROOT=/data` maps to the same runtime artifacts used by the other deployment.
 
-**Pending team requirement:** `/data` should remain mounted to the existing `gs://paper2baseline-data-2026` bucket. The current PVC is a persistent disk, not that bucket; bucket mounting and compatibility with existing artifacts still need implementation and verification. The saved PVC checks do not establish completion of this requirement.
+`only-dir=runtime` limits the mounted view. Metadata, negative lookup and kernel listing caches are disabled so files written by one service are visible to the others. `rename-dir-limit=10000` supports the application's completed-directory publication; directory renames on the flat bucket are not atomic. Readers should consume artifacts after preparation completes. Root-only mount modes keep the runner's non-root generated program from reading `/data` directly; it executes a copied program/data set on local `/work`.
 
-Frontend sessions, backend in-memory tasks, and runner executions are stateful. Only the dataset service is used for the replica demo. Do not change the node-pool size or label a second data node. The cluster is configured to retain the node label on replacement and upgrade without surge nodes.
+The cloud manifests no longer create or reference a disk PVC. The former 20 GiB PVC was empty at migration and remains untouched for rollback; it still incurs disk charges. Local kind mode retains its ReadWriteOnce PVC. The cloud deployment keeps the existing single-node placement; storage alone does not make stateful services highly available.
+
+Frontend sessions, backend in-memory tasks, and runner executions are stateful. Only the dataset service is used for the replica demo. The current course deployment keeps one node; do not treat bucket storage as proof that the stateful application supports arbitrary replica or node scaling. The cluster is configured to retain the node label on replacement and upgrade without surge nodes.
 
 Only the React/nginx service is exposed publicly. Backend services are ClusterIP. Model access uses a dedicated Workload Identity service account. The runner has a separate Kubernetes identity, no model environment/secret, and executes generated programs as the existing `sandbox` user. The synthetic acceptance test checks the non-root UID. This does not establish a complete security boundary for hostile generated code.
 
@@ -33,6 +35,7 @@ Only the React/nginx service is exposed publicly. Backend services are ClusterIP
 
 | File | Purpose |
 |---|---|
+| `bucket_storage.py` | Enable the existing cluster’s GCS FUSE addon, grant runtime-folder access, and verify bidirectional bucket/mount I/O |
 | `ms5.py` | Render/apply manifests; inspect cloud; record service/storage/runner checks and replica counts; create a QR only after HTTP 200 |
 | `paper_smoke.py` | Process a synthetic PDF through the real Agent 1 container; remove only its own test files |
 | `model_smoke.py` | Two tiny live predictions to check runtime Workload Identity and model availability; not quality evaluation |
@@ -87,6 +90,7 @@ gcloud container clusters get-credentials paper2baseline-ms5 \
   --project=paper2baseline --zone=us-central1-a
 gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
 uv run --project infra python infra/build_images.py
+uv run --project infra python infra/bucket_storage.py prepare --execute
 uv run --project infra python infra/ms5.py deploy \
   --context gke_paper2baseline_us-central1-a_paper2baseline-ms5
 ```
@@ -94,6 +98,23 @@ uv run --project infra python infra/ms5.py deploy \
 Bootstrap skips existing resources rather than resizing or reconfiguring them. Inspect existing resources before reuse. It stops on failed inspection instead of treating access failures as absence. It does not change the existing Cloud Run deployment. The first operator deployment initializes `approved-model` only if absent; subsequent application deployments preserve it. The ML promotion workflow owns changes to that ConfigMap and should roll out/restart `paper-processor` when promoting a new endpoint. This infrastructure does not certify the initial existing endpoint against the new performance gate.
 
 `application-secrets` is optional for the backend's `GITHUB_TOKEN`; create it separately if private GitHub source retrieval is needed. Never pass tokens in command arguments or commit them. No Google service-account key file is needed. The current model/provider defaults come from the baseline application and must be verified by the ML owners in an actual model-assisted cloud run.
+
+## Bucket mount setup and rollback
+
+The operator must enable the GCS FUSE CSI addon and grant the two runtime identities managed-folder file access and bucket metadata/list access before rolling out bucket-backed pods. These operations are separate from the restricted application-only CI rollout:
+
+```bash
+uv run --project infra python infra/bucket_storage.py prepare          # print plan
+uv run --project infra python infra/bucket_storage.py prepare --execute
+uv run --project infra python infra/bucket_storage.py verify \
+  --context gke_paper2baseline_us-central1-a_paper2baseline-ms5
+```
+
+Set `data_bucket` and `data_prefix` in `infra/config.json`; the defaults are the existing `paper2baseline-data-2026` bucket and `runtime` prefix. The helper refuses to create a missing bucket/folder. The managed sidecar performs an additional unprefixed bucket probe, so `skipCSIBucketAccessCheck` alone is not sufficient for folder-only IAM on this GKE version. Its verification reads one existing Paper Skill, compares its SHA-256 in all four pods, and tests fresh marker files in both directions through GCS and FUSE, including publication by non-empty directory rename. It deletes only its own random test prefix and markers; it never copies, rewrites or deletes existing artifacts. Workload identities still enforce folder permissions when the CSI driver's redundant upfront bucket check is skipped.
+
+The migration's original Deployment specs and model ConfigMap are saved in the ignored operator evidence directory. Keep the old PVC until the team no longer needs rollback. Restoring the previous storage spec returns to that empty disk; it does not automatically copy newly written bucket data back. Never delete or clear the shared bucket as part of rollback.
+
+See [Google's CSI mount guide](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/cloud-storage-fuse-csi-driver-ephemeral) and [mount tuning/semantics](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/cloud-storage-fuse-csi-driver-perf).
 
 ## Acceptance evidence and scaling
 

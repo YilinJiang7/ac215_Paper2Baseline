@@ -1,0 +1,12 @@
+{
+  "checked_at": "2026-12-13T03:37:23.189590+00:00",
+  "scope": "GET metadata of an existing training object is denied; object contents are not downloaded",
+  "checks": {
+    "agent-backend": {
+      "outside_runtime_object_get": 403
+    },
+    "runner": {
+      "outside_runtime_object_get": 403
+    }
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "context": "gke_paper2baseline_us-central1-a_paper2baseline-ms5",
+  "service": "dataset-agent",
+  "original_replicas": 1,
+  "stages": [
+    {
+      "at": "2026-12-13T03:38:42.987006+00:00",
+      "command": "/private/tmp/p2b-ms5-tools/kubectl --context gke_paper2baseline_us-central1-a_paper2baseline-ms5 -n paper2baseline scale deployment/dataset-agent --replicas=1",
+      "desired": 1,
+      "ready": 1,
+      "pods": [
+        {
+          "name": "dataset-agent-7cbddf5445-gwd9n",
+          "node": "gke-paper2baseline-ms5-default-pool-bc90de29-6cp1",
+          "phase": "Running"
+        }
+      ]
+    },
+    {
+      "at": "2026-12-13T03:38:55.510790+00:00",
+      "command": "/private/tmp/p2b-ms5-tools/kubectl --context gke_paper2baseline_us-central1-a_paper2baseline-ms5 -n paper2baseline scale deployment/dataset-agent --replicas=3",
+      "desired": 3,
+      "ready": 3,
+      "pods": [
+        {
+          "name": "dataset-agent-7cbddf5445-gwd9n",
+          "node": "gke-paper2baseline-ms5-default-pool-bc90de29-6cp1",
+          "phase": "Running"
+        },
+        {
+          "name": "dataset-agent-7cbddf5445-pfdgj",
+          "node": "gke-paper2baseline-ms5-default-pool-bc90de29-6cp1",
+          "phase": "Running"
+        },
+        {
+          "name": "dataset-agent-7cbddf5445-v42xv",
+          "node": "gke-paper2baseline-ms5-default-pool-bc90de29-6cp1",
+          "phase": "Running"
+        }
+      ]
+    },
+    {
+      "at": "2026-12-13T03:39:03.532803+00:00",
+      "command": "/private/tmp/p2b-ms5-tools/kubectl --context gke_paper2baseline_us-central1-a_paper2baseline-ms5 -n paper2baseline scale deployment/dataset-agent --replicas=1",
+      "desired": 1,
+      "ready": 1,
+      "pods": [
+        {
+          "name": "dataset-agent-7cbddf5445-gwd9n",
+          "node": "gke-paper2baseline-ms5-default-pool-bc90de29-6cp1",
+          "phase": "Running"
+        }
+      ]
+    }
+  ]
+}

@@ -13,6 +13,7 @@ import urllib.error
 import yaml
 
 import github_oidc
+import bucket_storage
 import ms5
 from build_images import commands
 
@@ -47,7 +48,7 @@ class DeploymentContracts(unittest.TestCase):
                 exec(ms5.VERIFY_PY, {})
 
     def test_rwo_data_services_share_one_node_and_claim(self):
-        resources = ms5.manifests(config())
+        resources = ms5.manifests(config(), local=True)
         pods = [r["spec"]["template"]["spec"] for r in resources
                 if r["kind"] == "Deployment" and r["metadata"]["name"] in ms5.DATA_SERVICES]
         self.assertEqual(len(pods), 4)
@@ -57,6 +58,48 @@ class DeploymentContracts(unittest.TestCase):
         pvc = next(r for r in resources if r["kind"] == "PersistentVolumeClaim")
         self.assertEqual(pvc["spec"]["accessModes"], ["ReadWriteOnce"])
         self.assertNotIn("approved-model", [r["metadata"]["name"] for r in resources])
+
+    def test_cloud_mounts_only_existing_runtime_prefix_without_disk_claim(self):
+        resources = ms5.manifests(config())
+        self.assertNotIn("PersistentVolumeClaim", [r["kind"] for r in resources])
+        for item in resources:
+            if item["kind"] != "Deployment":
+                continue
+            template = item["spec"]["template"]
+            if item["metadata"]["name"] == "frontend":
+                self.assertNotIn("volumes", template["spec"])
+                continue
+            self.assertEqual(template["metadata"]["annotations"]["gke-gcsfuse/volumes"], "true")
+            csi = template["spec"]["volumes"][0]["csi"]
+            self.assertEqual(csi["driver"], "gcsfuse.csi.storage.gke.io")
+            self.assertEqual(csi["volumeAttributes"]["bucketName"], "paper2baseline-data-2026")
+            options = csi["volumeAttributes"]["mountOptions"].split(",")
+            self.assertIn("only-dir=runtime", options)
+            self.assertIn("metadata-cache:ttl-secs:0", options)
+            self.assertIn("metadata-cache:negative-ttl-secs:0", options)
+            self.assertIn("rename-dir-limit=10000", options)
+
+    def test_bucket_setup_grants_runtime_folder_only_not_training_or_models(self):
+        commands = bucket_storage.setup_commands(config())
+        self.assertIn("--update-addons=GcsFuseCsiDriver=ENABLED", commands[0])
+        for command in commands[1:3]:
+            self.assertEqual(command[1:3], ["storage", "managed-folders"])
+            self.assertEqual(command[4], "gs://paper2baseline-data-2026/runtime/")
+            self.assertIn("--role=roles/storage.objectUser", command)
+        self.assertIn("/sa/runner", " ".join(commands[2]))
+        for command in commands[3:]:
+            self.assertEqual(command[1:3], ["storage", "buckets"])
+            self.assertIn("--role=roles/storage.legacyBucketReader", command)
+            self.assertNotIn("--role=roles/storage.objectUser", command)
+        self.assertNotIn("roles/aiplatform", str(commands))
+
+    def test_bucket_mount_rejects_path_traversal_and_option_injection(self):
+        for prefix in ("../datasets", "runtime,only-dir=datasets", "/runtime", "runtime/../../"):
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "config.json"
+                path.write_text(json.dumps({**config(), "data_prefix": prefix}))
+                with self.assertRaises(ValueError):
+                    ms5.load_config(path)
 
     def test_only_frontend_is_public(self):
         public = [r["metadata"]["name"] for r in ms5.manifests(config())

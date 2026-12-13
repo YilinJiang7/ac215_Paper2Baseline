@@ -26,7 +26,7 @@ Status below is based on the code and deployment checked on December 12, 2026
 | Deploy the five application services to Kubernetes | Deployed on GKE; all five Deployments verified 1/1 ready | Mingjiao |
 | Demonstrate manual replica scaling | Completed: dataset-agent **1 → 3 → 1**, with commands, timestamps and readiness logs | Mingjiao |
 | GitHub deployment authentication and showcase QR | WIF provider, deploy identity and eight repository variables configured; QR generated. Actual GitHub OIDC exchange remains to be verified by the deployment workflow | Mingjiao / Tong |
-| Keep `/data` on the existing shared bucket | Pending alignment: GKE currently uses a shared disk PVC, not the required bucket mount | Mingjiao |
+| Keep `/data` on the existing shared bucket | Mounted through GCS FUSE CSI: existing `runtime/` prefix → `/data`; [roundtrip evidence](docs/milestone5/gke-bucket-storage.json) | Mingjiao |
 | Unit/API integration tests and 70% API/backend coverage | Existing PR CI runs component/API tests, frontend tests and image smoke checks; current blocking coverage gates are **50%**, not 70%. Complete the coverage increase and untested module/function list | Tong |
 | Automatic deployment after merge to `main` | Pending: deployment job fragment is prepared but inactive; workflow integration and main-merge deployment need verification | Tong |
 | Automated retraining on new data or code | Pending integration: data preparation and tuning components exist; evaluation, triggers and candidate-model output still need wiring | Ylesia |
@@ -45,7 +45,7 @@ Status below is based on the code and deployment checked on December 12, 2026
 | Images | Five Linux AMD64 images in Artifact Registry; [tags and digests](docs/milestone5/gke-images.json) |
 | Public entry | Frontend LoadBalancer Service, port 80 → container port 8501 |
 | Internal services | Backend :8000, paper processor :8001, dataset agent :8003, runner :8002; all ClusterIP |
-| Current storage | Shared 20 GiB ReadWriteOnce PVC mounted at `/data` in the four data services |
+| Current storage | `gs://paper2baseline-data-2026/runtime/` mounted at `/data` in all four data services; former PVC retained for rollback |
 
 ```mermaid
 flowchart LR
@@ -55,7 +55,7 @@ flowchart LR
     Backend --> Processor[Paper processor + Agent 1 :8001]
     Backend --> Dataset[Dataset agent :8003]
     Backend --> Runner[Code runner :8002]
-    Backend --- Data[(Current shared /data PVC)]
+    Backend --- Data[(Shared bucket runtime prefix)]
     Processor --- Data
     Dataset --- Data
     Runner --- Data
@@ -65,14 +65,25 @@ Agent 1 runs inside the paper-processor image; it is not a separate sixth
 container. Model-calling services use GKE Workload Identity. The frontend has no
 Google credentials, and the runner has a separate identity without model access.
 
-### Storage integration still required
+### Shared bucket storage
 
-The team's target is to keep `/data` connected to the existing
-`gs://paper2baseline-data-2026` bucket. **The deployed GKE configuration does not
-yet meet that storage requirement:** it uses a persistent disk shared by pods on
-one labelled node. Successful PVC read/write checks do not establish bucket
-connectivity or access to existing bucket artifacts. Complete and verify the
-bucket mount before marking this item done.
+All four data services mount the existing
+`gs://paper2baseline-data-2026/runtime/` prefix at `/data` using the GKE Cloud
+Storage FUSE CSI driver. Existing uploads, Paper Skills, datasets, generated
+code and execution records are available through the same application paths.
+The mount does not include the bucket's separate training-data prefixes.
+
+The model-runtime identity and separate runner identity have Storage Object User
+file access on the `runtime/` managed folder only. The CSI sidecar also needs
+bucket metadata/object-list access; this does not grant object-content reads or
+writes outside `runtime/`. nginx has no bucket mount or storage permissions. Metadata/list caches are disabled for cross-service file handoffs;
+directory renames are enabled with a 10,000-object limit. On this flat bucket,
+directory renames are not atomic; the application reads completed artifacts after
+preparation returns. Generated programs run on local `/work`, not directly on FUSE.
+
+The previous PVC was empty when inspected and is retained for rollback. Existing
+bucket objects were not overwritten or deleted during the switch.
+[Existing-artifact checksum and bidirectional bucket checks](docs/milestone5/gke-bucket-storage.json).
 
 ### Inspect the existing deployment
 
@@ -97,8 +108,8 @@ cluster just to inspect the running application.
 
 The completed demo increased dataset-agent replicas from one to three, then
 returned to one. Desired and ready counts matched at every recorded stage.
-[Terminal output and commands](docs/milestone5/gke-scaling.log) ·
-[Pod names, counts and timestamps](docs/milestone5/gke-scaling.json).
+[Terminal output and commands](docs/milestone5/gke-bucket-scaling.log) ·
+[Pod names, counts and timestamps](docs/milestone5/gke-bucket-scaling.json).
 
 To repeat the demo after connecting to the cluster:
 
@@ -115,8 +126,8 @@ done
 
 `infra/ms5.py scale` records JSON and terminal logs automatically. This demo
 scales pods on one node; it does not demonstrate node autoscaling, a load test or
-higher throughput. The current storage layout requires the data pods to share
-that node.
+higher throughput. The deployment retains its single-node placement for the course demo;
+bucket storage does not establish that the stateful application can scale across nodes.
 
 ## 3. React frontend
 
@@ -207,9 +218,10 @@ or the planned retraining/promotion gate.
 
 | Check | Recorded result / evidence |
 |---|---|
-| Five services, internal routing and storage | Healthy services, nginx API proxy, shared-file checks, invalid-upload rejection and non-root runner execution; [verification](docs/milestone5/gke-verification.json) |
+| Five services, internal routing and storage | Healthy services, nginx API proxy, shared-file checks, invalid-upload rejection and non-root runner execution on the bucket-backed deployment; [verification](docs/milestone5/gke-bucket-verification.json) |
+| Original bucket storage | Existing skill checksum and GCS ↔ all four service mounts; [roundtrip checks](docs/milestone5/gke-bucket-storage.json) |
 | Public endpoint | HTML, `/healthz`, `/api/health` and `/api/skills` returned HTTP 200; [record](docs/milestone5/gke-public-http.json) |
-| Replica scaling | Dataset-agent 1/1 → 3/3 → 1/1; [log](docs/milestone5/gke-scaling.log) |
+| Replica scaling | Dataset-agent 1/1 → 3/3 → 1/1; [log](docs/milestone5/gke-bucket-scaling.log) |
 | Model serving | Foundation and tuned endpoint calls passed; [record](docs/milestone5/gke-model-access.json) |
 | Agent 1 in the deployed container | Synthetic PDF processed with structured resources and no missing units; [record](docs/milestone5/gke-paper-processing.json) |
 | Deployment identity | App rollout and permission-boundary checks; [log](docs/milestone5/gke-rbac-rollout.log), [permissions](docs/milestone5/gke-rbac-permissions.json) |
@@ -237,7 +249,7 @@ for cleanup after saving the required evidence.
 
 | Member | Responsibility | Dependencies |
 |---|---|---|
-| Mingjiao Diao | Kubernetes deployment; replica scaling demo; GitHub deployment authentication; QR; keep `/data` on the existing bucket | Infrastructure starts first; bucket storage still needs alignment |
+| Mingjiao Diao | Kubernetes deployment; replica scaling demo; GitHub deployment authentication; QR; keep `/data` on the existing bucket | Infrastructure handoff for CI/CD and frontend integration |
 | Tong Zhou | Raise CI coverage to 70%; document untested code; API integration tests; automatic deployment; merge to `main` | Deployment identity and cluster handoff from Mingjiao |
 | Ylesia Wu | Retraining triggers, new-data handling, evaluation and threshold checks; candidate model output; make the app read the current model | Agree on `current.json` with Hezi; use Mingjiao's GitHub/cloud identity setup |
 | Hezi Jiang | Shadow testing and model upgrade; confirm thresholds; consolidate the README | Agree on `current.json` with Ylesia; deployment and frontend sections from Mingjiao and Yilin |

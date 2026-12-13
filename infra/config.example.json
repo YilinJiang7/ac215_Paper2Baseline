@@ -9,6 +9,8 @@
   "node_machine_type": "e2-standard-4",
   "node_boot_disk_gb": 30,
   "data_disk_gb": 20,
+  "data_bucket": "paper2baseline-data-2026",
+  "data_prefix": "runtime",
   "github_repository": "YilinJiang7/ac215_Paper2Baseline",
   "github_repository_id": "1396323217",
   "github_owner_id": "230962506",

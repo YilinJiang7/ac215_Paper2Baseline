@@ -4,13 +4,24 @@ Verified December 12, 2026 (Eastern time). **The application is deployed on GKE:
 
 ## Deployment
 
-Project `paper2baseline`, cluster `paper2baseline-ms5`, zone `us-central1-a`, namespace `paper2baseline`. One `e2-standard-4` worker runs the five services. Four data services share a 20 GiB persistent disk on the same labelled node. The React/nginx frontend is public; the other services are ClusterIP. GKE uses Linux AMD64 images built from the integrated React application. Exact application commit, image digests and cluster configuration are recorded in the JSON evidence below.
+Project `paper2baseline`, cluster `paper2baseline-ms5`, zone `us-central1-a`, namespace `paper2baseline`. One `e2-standard-4` worker runs the five services. Four data services mount the existing `gs://paper2baseline-data-2026/runtime/` prefix at `/data` through GCS FUSE CSI. The previous empty 20 GiB disk PVC is retained for rollback. The React/nginx frontend is public; the other services are ClusterIP. GKE uses Linux AMD64 images built from the integrated React application. Exact application commit, image digests and cluster configuration are recorded in the JSON evidence below.
 
-The updated team plan requires `/data` to use the existing `gs://paper2baseline-data-2026` bucket. The deployment described here uses a disk PVC instead; bucket mounting is still pending. The shared-filesystem result below verifies the PVC, not connectivity to the bucket or its existing artifacts.
+File read/write permissions are scoped to `runtime/` for the model-runtime service account and separate runner Kubernetes identity. The managed CSI sidecar also requires bucket metadata/list permission, granted with `roles/storage.legacyBucketReader`; that role does not allow object-content access outside `runtime/`. Existing bucket files are reused without copying or overwriting them. The initial cloud checks below predate this storage change and used a PVC; the new checks are listed separately so the evidence is not confused.
+
+### Bucket-backed deployment update
+
+- [GCS/mount roundtrip](gke-bucket-storage.json): existing Paper Skill checksum matches in all four services; direct GCS writes are visible through `/data`, and each service's `/data` writes are readable through GCS. Non-empty directory rename/publication also passed.
+- [Service/storage/runner verification](gke-bucket-verification.json): health/API routing, cross-service file reads, invalid upload and actual non-root code execution after the switch.
+- [Replica scaling after the switch](gke-bucket-scaling.json), [terminal log](gke-bucket-scaling.log): dataset-agent 1 → 3 → 1 with FUSE-backed pods.
+- [File access boundaries](gke-bucket-access-boundaries.json): backend and runner receive HTTP 403 when requesting an existing training object outside `runtime/`.
+- [Migration summary](gke-bucket-migration.json): old PVC retained, application image versions and model ConfigMap unchanged.
+
+The operator helper is `infra/bucket_storage.py`. The application still uses the `approved-model` ConfigMap; this update does not implement `current.json` or promote a new model.
+
 
 This is a single-node deployment with pod replica scaling within that node's capacity. It does not claim node scaling, high availability, throughput improvement, or complete reproduction of a paper's results. The first local kind rehearsal remains separately labelled as local evidence.
 
-## Actual GKE results
+## Initial GKE results (before the bucket switch)
 
 | Check | Observed result | Evidence |
 |---|---|---|
@@ -29,7 +40,7 @@ This is a single-node deployment with pod replica scaling within that node's cap
 | Permission boundaries | Deployment patch allowed; direct Secret/node/PVC/RBAC/promoted-model access denied | [gke-rbac-permissions.json](gke-rbac-permissions.json) |
 | GitHub setup | WIF provider, deploy service account, namespace RBAC and eight repository variables configured | [non-secret variables](github-deployment-variables.json) |
 
-Automated code checks: **15 infrastructure contract tests** and **28 existing Agent 1 tests passed**. These counts are not a coverage report for the entire application. The cloud acceptance, model-access and PDF smoke tests exercise real services; they do not replace the team's model-quality evaluation or full PDF-to-trained-baseline tests.
+Automated code checks: **18 infrastructure contract tests** and **28 existing Agent 1 tests passed**. These counts are not a coverage report for the entire application. The initial model-access and PDF smoke tests and the storage-update acceptance checks exercise real services; they do not replace the team's model-quality evaluation or full PDF-to-trained-baseline tests.
 
 The browser automation preview was blocked by the browser client, so no live browser screenshot is claimed. Public HTTP and API responses were checked directly. Existing frontend screenshots elsewhere in the repository are not presented as new GKE browser evidence.
 
@@ -69,6 +80,7 @@ From the repository root, use an authenticated operator with cluster permissions
 ```bash
 export KUBECONFIG="$PWD/infra/gke.kubeconfig"
 gcloud container clusters get-credentials paper2baseline-ms5 --project=paper2baseline --zone=us-central1-a
+uv run --project infra python infra/bucket_storage.py verify --context gke_paper2baseline_us-central1-a_paper2baseline-ms5
 uv run --project infra python infra/ms5.py verify --context gke_paper2baseline_us-central1-a_paper2baseline-ms5 --out infra/evidence/gke
 uv run --project infra python infra/ms5.py scale --context gke_paper2baseline_us-central1-a_paper2baseline-ms5 --out infra/evidence/gke
 # The following make small billable model calls:

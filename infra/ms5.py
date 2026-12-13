@@ -34,6 +34,8 @@ DATA_LABEL = "paper2baseline.io/data-node"
 APP_LABEL = "app.kubernetes.io/part-of"
 KUBECTL = os.getenv("KUBECTL_BIN", "kubectl")
 DEFAULT_MODEL = "projects/959795059814/locations/us/endpoints/8538156390424772608"
+DEFAULT_BUCKET = "paper2baseline-data-2026"
+DEFAULT_PREFIX = "runtime"
 
 
 def run(args, *, capture=False, check=True, input_text=None, env=None):
@@ -67,6 +69,12 @@ def load_config(path):
             raise ValueError(f"{key} must be an integer from 10 to 100")
     if cfg.get("node_machine_type") != "e2-standard-4":
         raise ValueError("This reviewed single-node plan uses e2-standard-4; review changes explicitly")
+    cfg.setdefault("data_bucket", DEFAULT_BUCKET)
+    cfg.setdefault("data_prefix", DEFAULT_PREFIX)
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]", cfg["data_bucket"]):
+        raise ValueError("Invalid data_bucket")
+    if not re.fullmatch(r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*", cfg["data_prefix"]):
+        raise ValueError("Invalid data_prefix")
     return cfg
 
 
@@ -118,7 +126,16 @@ def deployment(service, cfg, local=False):
         env = {"BACKEND_URL": "http://agent-backend:8000", "PORT": "8501"}
     else:
         pod["nodeSelector"] = {DATA_LABEL: "true"}
-        pod["volumes"] = [{"name": "shared-data", "persistentVolumeClaim": {"claimName": "shared-data"}}]
+        if local:
+            volume = {"persistentVolumeClaim": {"claimName": "shared-data"}}
+        else:
+            volume = {"csi": {"driver": "gcsfuse.csi.storage.gke.io", "volumeAttributes": {
+                "bucketName": cfg.get("data_bucket", DEFAULT_BUCKET),
+                "skipCSIBucketAccessCheck": "true",
+                "mountOptions": "implicit-dirs,only-dir=" + cfg.get("data_prefix", DEFAULT_PREFIX)
+                + ",rename-dir-limit=10000,metadata-cache:ttl-secs:0,metadata-cache:negative-ttl-secs:0"
+                + ",kernel-list-cache-ttl-secs=0,file-mode=600,dir-mode=700"}}}
+        pod["volumes"] = [{"name": "shared-data", **volume}]
         container["volumeMounts"] = [{"name": "shared-data", "mountPath": "/data"}]
         env = {"DATA_ROOT": "/data"}
         if service != "runner":
@@ -143,13 +160,22 @@ def deployment(service, cfg, local=False):
     strategy = {"type": "RollingUpdate", "rollingUpdate": {"maxUnavailable": 0, "maxSurge": 1}}
     if service == "runner":
         strategy = {"type": "Recreate"}  # avoid replacing a runner while it owns a local execution
+    metadata = {"labels": labels}
+    if service in DATA_SERVICES and not local:
+        metadata["annotations"] = {"gke-gcsfuse/volumes": "true",
+                                   "gke-gcsfuse/cpu-request": "100m",
+                                   "gke-gcsfuse/cpu-limit": "1",
+                                   "gke-gcsfuse/memory-request": "128Mi",
+                                   "gke-gcsfuse/memory-limit": "512Mi",
+                                   "gke-gcsfuse/ephemeral-storage-request": "256Mi",
+                                   "gke-gcsfuse/ephemeral-storage-limit": "2Gi"}
     return obj("Deployment", service, spec={"replicas": 1, "revisionHistoryLimit": 3,
                "selector": {"matchLabels": {"app.kubernetes.io/name": service}},
-               "strategy": strategy, "template": {"metadata": {"labels": labels}, "spec": pod}})
+               "strategy": strategy, "template": {"metadata": metadata, "spec": pod}})
 
 
 def manifests(cfg, local=False):
-    """All data pods are deliberately co-located: RWO permits multiple pods on ONE node."""
+    """GKE mounts the existing bucket prefix; kind uses a local single-node PVC."""
     ns = cfg["namespace"]
     resources = [obj("Namespace", ns)]
     for name in ("model-runtime", "runner", "frontend"):
@@ -160,9 +186,10 @@ def manifests(cfg, local=False):
         resources.append(sa)
     resources.append(obj("ConfigMap", "application-config", data={
         "LLM_PROVIDER": "vertex", "GEMINI_MODEL": "gemini-3.8-flash"}))
-    resources.append(obj("PersistentVolumeClaim", "shared-data", spec={
-        "accessModes": ["ReadWriteOnce"], "storageClassName": "standard" if local else "standard-rwo",
-        "resources": {"requests": {"storage": f"{cfg['data_disk_gb']}Gi"}}}))
+    if local:
+        resources.append(obj("PersistentVolumeClaim", "shared-data", spec={
+            "accessModes": ["ReadWriteOnce"], "storageClassName": "standard",
+            "resources": {"requests": {"storage": f"{cfg['data_disk_gb']}Gi"}}}))
     for name, (_, _, port, _) in SERVICES.items():
         resources.append(deployment(name, cfg, local))
         service = obj("Service", name, spec={
@@ -207,7 +234,7 @@ def node_for_data(context):
     nodes = kjson(context, "get", "nodes")["items"]
     labelled = [n for n in nodes if n["metadata"].get("labels", {}).get(DATA_LABEL) == "true"]
     if len(labelled) > 1:
-        raise RuntimeError("More than one data node is labelled; stop to avoid RWO multi-attach failures")
+        raise RuntimeError("More than one data node is labelled; review the single-node deployment placement")
     if labelled:
         return labelled[0]["metadata"]["name"]
     ready = [n for n in nodes if any(c["type"] == "Ready" and c["status"] == "True"

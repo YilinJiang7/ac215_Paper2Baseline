@@ -1,0 +1,19 @@
+{
+  "checked_at": "2026-12-13T03:39:15.201808+00:00",
+  "context": "gke_paper2baseline_us-central1-a_paper2baseline-ms5",
+  "bucket": "paper2baseline-data-2026",
+  "prefix": "runtime",
+  "scope": "existing artifact checksum and unique marker roundtrip; existing objects unchanged",
+  "services": {
+    "agent-backend": "Existing artifact checksum, GCS-to-mount and mount-to-GCS passed",
+    "paper-processor": "Existing artifact checksum, GCS-to-mount and mount-to-GCS passed",
+    "dataset-agent": "Existing artifact checksum, GCS-to-mount and mount-to-GCS passed",
+    "runner": "Existing artifact checksum, GCS-to-mount and mount-to-GCS passed"
+  },
+  "existing_skill_count": 7,
+  "sample_artifact": {
+    "uri": "gs://paper2baseline-data-2026/runtime/skills/070b55561e7c/manifest.json",
+    "sha256": "4030bbecdb98846f046e564645ac164ddfe4d09256c4dc1bb251b975410bd355"
+  },
+  "directory_rename": "Non-empty directory publication passed (not atomic on flat buckets)"
+}
