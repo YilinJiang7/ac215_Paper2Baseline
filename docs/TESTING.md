@@ -175,7 +175,7 @@ The paper-processor image is built from the repository root because it also copi
 
 ## 6. Continuous integration
 
-[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on every push to `milestone4` or `main`, on every pull request, and on demand from the Actions tab ("Run workflow"). A newer run on the same branch cancels the older one. The workflow needs no secrets and only has read access to the repository.
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on every push to `milestone4`, `milestone5` or `main`, on every pull request, and on demand from the Actions tab ("Run workflow"). A newer run on the same branch cancels the older one. The workflow needs no secrets and only has read access to the repository.
 
 ```text
 lint -> test (6 components) -> build and smoke test (5 images) -> CI result

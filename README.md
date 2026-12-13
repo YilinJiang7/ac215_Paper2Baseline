@@ -1,4 +1,10 @@
-# Paper2Baseline — Milestone 4
+# Paper2Baseline — Milestone 5
+
+> **Milestone 5 status: work in progress on `milestone5`.** Done: the React frontend
+> ([section 7](#7-frontend)) with its unit and browser tests in CI. Not in this branch
+> yet: the Kubernetes deployment and scaling evidence, deployment on merge to `main`,
+> the 70% coverage gate (the gate is still 50%), and the evaluation step, threshold and
+> automatic trigger of the ML pipeline. Sections 11 and 12 still describe Milestone 4.
 
 Paper2Baseline turns research PDFs and an experiment goal into a repository
 recommendation or a generated, reviewed codebase. Agent 4 prepares data, executes
@@ -9,14 +15,18 @@ reproduction of a paper's published results.
 [Design document](docs/ARCHITECTURE.md) · [Local validation](docs/LOCAL_COMPOSE_VALIDATION.md) ·
 [Test guide](docs/TESTING.md) · [GitHub Actions](https://github.com/YilinJiang7/ac215_Paper2Baseline/actions)
 
-## 1. What changed since Milestone 3
+## 1. What changed
 
-MS4 adds dataset preparation, code execution and evaluation with feedback-driven
-repair; a Run & evaluation tab, live progress and reset/error states; and CI with
-unit, integration, frontend, browser and container smoke checks.
+**Milestone 5 so far.** The Streamlit frontend is replaced by a React frontend served by
+nginx ([frontend/](frontend/README.md)). It is one screen that moves from the inputs to a
+live track of the pipeline steps to the outcome, with one primary output, the code
+download. Details of each step open on demand, and the last five finished baselines can
+be reopened from Recent. The backend services and their APIs are unchanged. CI runs the
+frontend's unit tests and build, and the browser tests drive the new interface.
 
-Milestone 5 replaces the Streamlit frontend with a React frontend served by nginx
-([frontend/](frontend/README.md)). The backend services and their APIs are unchanged.
+**Milestone 4** added dataset preparation, code execution and evaluation with
+feedback-driven repair; live progress and reset/error states in the frontend; and CI
+with unit, integration, frontend, browser and container smoke checks.
 
 ## 2. System overview
 
@@ -123,7 +133,8 @@ A successful exit and evaluation `ok` are separate signals. Synthetic data is
 
 ## 7. Frontend
 
-**Cloud frontend:** [Open Paper2Baseline](https://frontend-62fjn5gcrq-uc.a.run.app/).
+**Cloud frontend:** [Open Paper2Baseline](https://frontend-62fjn5gcrq-uc.a.run.app/). It still
+serves the Milestone 4 Streamlit interface until the new frontend image is deployed.
 For local access, start Compose and use the frontend URL in [section 4](#4-setup-and-local-run).
 
 1. Describe what you want to build, add one or more paper PDFs, then select **Build baseline**.
@@ -145,11 +156,21 @@ status; interrupted streams are not automatically restarted. The page no longer 
 the JSON records (dataset card, execution, evaluation) as downloads; they remain in the
 pipeline response and on the shared volume. See [frontend/README.md](frontend/README.md).
 
-**Real local MS4 example:** an AdOGD experiment completed in **6 min 13 s**, with
-execution `succeeded`, evaluation `ok`, test accuracy **76.6%**, and synthetic data
-marked `not_comparable`. This run did not need execution-driven repair.
+| Inputs | Live steps | Outcome and step details |
+|---|---|---|
+| ![Goal and paper PDF entered, with the six steps previewed](docs/images/frontend-ms5-input.png) | ![Step track while the code is being reviewed](docs/images/frontend-ms5-running.png) | ![Finished baseline with the Evaluate step opened](docs/images/frontend-ms5-result.png) |
 
-![MS4 local frontend: execution, metrics and evaluation](docs/images/local-compose-result.jpg)
+These screenshots show the real interface in the browser-test setup: a stand-in backend
+replays the recorded AdOGD result described below. The metrics are the recorded ones;
+the elapsed time on the last screenshot (seconds) is not the time of a real run.
+
+**Real local runs.** In Milestone 4 an AdOGD experiment completed in **6 min 13 s**, with
+execution `succeeded`, evaluation `ok`, test accuracy **76.6%**, and synthetic data
+marked `not_comparable`; it did not need execution-driven repair
+([screenshot in the previous interface](docs/images/local-compose-result.jpg)).
+On 2026-12-12 the same paper and goal were run through the React frontend on the local
+five-service stack: the steps updated live and the generated ZIP downloaded. No JSON
+record was saved for that second run.
 
 [Validation procedure, baseline definitions and screenshots](docs/LOCAL_COMPOSE_VALIDATION.md) ·
 [Recorded experiment input](docs/validation/local-compose/experiment.json) ·
@@ -204,7 +225,7 @@ coverage, browser setup, reports and troubleshooting.
 
 ## 10. Continuous integration
 
-[GitHub Actions](.github/workflows/ci.yml) runs on pushes to `milestone4` / `main`,
+[GitHub Actions](.github/workflows/ci.yml) runs on pushes to `milestone4` / `milestone5` / `main`,
 pull requests and manual dispatch. It runs Ruff lint, six pytest suites with
 coverage, frontend unit tests and build, Playwright browser flows, and builds/health-checks
 all five images. Backend, processor, Dataset Agent and Runner each enforce

@@ -18,7 +18,7 @@ name: CI
 
 on:
   push:
-    branches: [milestone4, main]
+    branches: [milestone4, milestone5, main]
   pull_request:
   workflow_dispatch:
 
