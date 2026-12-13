@@ -7,7 +7,7 @@ This directory implements the deployment, replica demo, GitHub authentication se
 ```mermaid
 flowchart LR
     User --> LB[Public LoadBalancer :80]
-    LB --> F[Streamlit frontend :8501]
+    LB --> F[React + nginx frontend :8501]
     F --> B[Backend :8000]
     B --> P[Paper processor + Agent 1 :8001]
     B --> D[Dataset agent :8003]
@@ -25,7 +25,7 @@ All four data services use one ReadWriteOnce PVC **on the same labelled node**. 
 
 Frontend sessions, backend in-memory tasks, and runner executions are stateful. Only the dataset service is used for the replica demo. Do not change the node-pool size or label a second data node. The cluster is configured to retain the node label on replacement and upgrade without surge nodes.
 
-Only the Streamlit service is exposed publicly. Backend services are ClusterIP. Model access uses a dedicated Workload Identity service account. The runner has a separate Kubernetes identity, no model environment/secret, and executes generated programs as the existing `sandbox` user. The synthetic acceptance test checks the non-root UID. This does not establish a complete security boundary for hostile generated code.
+Only the React/nginx service is exposed publicly. Backend services are ClusterIP. Model access uses a dedicated Workload Identity service account. The runner has a separate Kubernetes identity, no model environment/secret, and executes generated programs as the existing `sandbox` user. The synthetic acceptance test checks the non-root UID. This does not establish a complete security boundary for hostile generated code.
 
 ## Files and prerequisites
 
@@ -55,7 +55,7 @@ uv run --project infra python infra/ms5.py render > /tmp/p2b-kubernetes.yaml
 uv run --project infra python infra/ms5.py plan
 ```
 
-The JSON config, evidence working directory, kubeconfigs, and generated credentials are ignored by git. Image tags identify the application checkout being built; use the integrated frontend commit for the final deployment. The local proof uses the clean `milestone4` baseline, not the user's uncommitted frontend changes.
+The JSON config, evidence working directory, kubeconfigs, and generated credentials are ignored by git. Image tags identify the application checkout being built; use the integrated frontend commit for the final deployment. The initial local proof used the clean `milestone4` baseline. The cloud deployment integrates the React frontend from `milestone5`.
 
 ## Cloud plan and cost review
 
@@ -158,7 +158,7 @@ uv run --project infra python infra/ms5.py qr \
 
 The QR tool rejects private/loopback IPs and embedded credentials, then requires HTTP 200 before writing the image and URL text. Check the resulting address from a phone on cellular data before submission. Ephemeral addresses can change if the Service is recreated; regenerate the QR then. No placeholder QR is a deployment deliverable.
 
-For Yilin's new frontend, keep `BACKEND_URL=http://agent-backend:8000` and the `/_stcore/health` route, or update the manifest generator together with the frontend change. Rebuild/redeploy the integrated frontend image. Do not overwrite uncommitted UI work while synchronizing branches.
+For the React frontend, keep `BACKEND_URL=http://agent-backend:8000` and the `/healthz` route, or update the manifest generator together with the frontend change. Rebuild/redeploy the integrated frontend image. Do not overwrite uncommitted UI work while synchronizing branches.
 
 ## Local rehearsal
 

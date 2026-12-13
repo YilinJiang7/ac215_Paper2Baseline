@@ -23,7 +23,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVICES = {
-    "frontend": ("frontend", "frontend/Dockerfile", 8501, "/_stcore/health"),
+    "frontend": ("frontend", "frontend/Dockerfile", 8501, "/healthz"),
     "agent-backend": ("backend", "backend/Dockerfile", 8000, "/health"),
     "paper-processor": (".", "paper_processor/Dockerfile", 8001, "/health"),
     "dataset-agent": ("dataset_agent", "dataset_agent/Dockerfile", 8003, "/health"),
@@ -115,7 +115,7 @@ def deployment(service, cfg, local=False):
            "containers": [container]}
     env = {}
     if service == "frontend":
-        env = {"BACKEND_URL": "http://agent-backend:8000", "PIPELINE_TIMEOUT": "3600"}
+        env = {"BACKEND_URL": "http://agent-backend:8000", "PORT": "8501"}
     else:
         pod["nodeSelector"] = {DATA_LABEL: "true"}
         pod["volumes"] = [{"name": "shared-data", "persistentVolumeClaim": {"claimName": "shared-data"}}]
@@ -307,7 +307,7 @@ def execute_bootstrap(command):
 
 VERIFY_PY = r'''
 import json, pathlib, urllib.request, os
-urls = {"frontend":"http://frontend/_stcore/health", "backend":"http://agent-backend:8000/health", "processor":"http://paper-processor:8001/health",
+urls = {"frontend":"http://frontend/healthz", "frontend_proxy":"http://frontend/api/health", "backend":"http://agent-backend:8000/health", "processor":"http://paper-processor:8001/health",
         "dataset":"http://dataset-agent:8003/health", "runner":"http://runner:8002/health"}
 result={"health":{}}
 for name,url in urls.items():
