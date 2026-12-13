@@ -1,5 +1,25 @@
 import { useEffect, useRef } from 'react';
-import { STEPS, FIX_STEP } from './pipeline.js';
+import { formatWhen } from './history.js';
+import { STEPS, FIX_STEP, summarize } from './pipeline.js';
+
+/**
+ * Close on Escape. The listener is registered once and reads the latest onClose from a ref:
+ * re-registering on every render can drop the key press when two layers are open.
+ * A dialog (top) handles Escape first and keeps it from also closing the panel underneath.
+ */
+function useEscape(onClose, top = false) {
+  const latest = useRef(onClose);
+  useEffect(() => { latest.current = onClose; });
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.key !== 'Escape') return;
+      if (top) event.stopImmediatePropagation();
+      latest.current();
+    };
+    window.addEventListener('keydown', onKey, top);
+    return () => window.removeEventListener('keydown', onKey, top);
+  }, [top]);
+}
 
 export function Icon({ d, size = 24, width = 2, className }) {
   return (
@@ -82,11 +102,7 @@ function Value({ v }) {
 }
 
 export function DetailPanel({ step, index, count, detail, onClose }) {
-  useEffect(() => {
-    const onKey = (event) => { if (event.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  useEscape(onClose);
 
   // Bring the panel into view when it opens or switches to another step.
   const panel = useRef(null);
@@ -137,11 +153,7 @@ export function DetailPanel({ step, index, count, detail, onClose }) {
 }
 
 function Dialog({ title, onClose, children }) {
-  useEffect(() => {
-    const onKey = (event) => { if (event.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  useEscape(onClose, true);
 
   return (
     <div className="overlay">
@@ -169,6 +181,42 @@ export function GoalDialog({ goal, fileNames, onClose }) {
           <li key={name} className="chip is-static"><Icon d={PATHS.file} size={20} /><span>{name}</span></li>
         ))}
       </ul>
+    </Dialog>
+  );
+}
+
+const TONE_ICON = { good: PATHS.check, warn: PATHS.warn, bad: PATHS.close, neutral: PATHS.minus };
+
+/** Finished baselines saved in this browser. Opening one shows its result screen again. */
+export function RecentDialog({ entries, onOpen, onRemove, onClose }) {
+  return (
+    <Dialog title="Recent baselines" onClose={onClose}>
+      {entries.length === 0 ? (
+        <p className="dialog-lead">Nothing here yet. A baseline appears here when its run finishes.</p>
+      ) : (
+        <ul className="recent">
+          {entries.map((entry) => {
+            const summary = summarize(entry.result);
+            const names = entry.fileNames.join(', ') || 'Paper';
+            return (
+              <li key={entry.id} className={`tone-${summary.tone}`}>
+                <button type="button" className="recent-open" onClick={() => onOpen(entry)}>
+                  <span className="status-icon" aria-hidden="true"><Icon d={TONE_ICON[summary.tone]} size={15} width={3} /></span>
+                  <span className="recent-text">
+                    <span className="recent-title">{names}</span>
+                    <span className="recent-goal">{entry.goal}</span>
+                    <span className="recent-meta"><span>{summary.status}</span><span>{formatWhen(entry.savedAt)}</span></span>
+                  </span>
+                </button>
+                <button type="button" className="icon-button" aria-label={`Remove ${names} from recent baselines`} onClick={() => onRemove(entry.id)}>
+                  <Icon d={PATHS.close} size={16} width={2.4} />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="dialog-foot">Kept in this browser only, the last 5 at most. Download works while the server still has the files.</p>
     </Dialog>
   );
 }

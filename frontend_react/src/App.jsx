@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PipelineError, downloadUrl, streamPipeline } from './api.js';
-import { AboutDialog, DetailPanel, GoalDialog, Icon, Logo, PATHS, Track } from './components.jsx';
+import { AboutDialog, DetailPanel, GoalDialog, Icon, Logo, PATHS, RecentDialog, Track } from './components.jsx';
+import { addEntry, formatWhen, loadHistory, makeEntry, removeEntry } from './history.js';
 import {
   STEPS, applyEvent, clock, duration, initialProgress, isValidResult, liveDetails, markFailed,
   statesFromResult, stepDetails, summarize, visibleSteps,
@@ -22,6 +23,11 @@ export default function App() {
   const [openId, setOpenId] = useState(null);
   const [about, setAbout] = useState(false);
   const [goalOpen, setGoalOpen] = useState(false);
+  const [recentOpen, setRecentOpen] = useState(false);
+  const [history, setHistory] = useState(loadHistory);
+  // The goal and papers of the run on screen. Kept apart from the form, so opening a
+  // saved baseline never overwrites what is being typed.
+  const [run, setRun] = useState({ goal: '', fileNames: [], savedAt: null });
   const [startedAt, setStartedAt] = useState(0);
   const [now, setNow] = useState(0);
   const [totalMs, setTotalMs] = useState(0);
@@ -59,16 +65,20 @@ export default function App() {
     const controller = new AbortController();
     abort.current = controller;
     const began = Date.now();
+    const info = { goal: goal.trim(), fileNames: files.map((file) => file.name) };
     let current = initialProgress();
+    setRun({ ...info, savedAt: null });
     setProgress(current); setLegacy(false); setResult(null); setError(''); setOpenId(null);
     setStartedAt(began); setNow(began); setScreen('running');
     try {
-      for await (const event of streamPipeline({ goal: goal.trim(), files, signal: controller.signal })) {
+      for await (const event of streamPipeline({ goal: info.goal, files, signal: controller.signal })) {
         if (event.type === 'progress') { current = applyEvent(current, event); setProgress(current); }
         else if (event.type === 'legacy') setLegacy(true);
         else if (event.type === 'result') {
           if (!isValidResult(event.result)) throw new PipelineError('The server returned a result this page cannot read.');
-          setResult(event.result); setTotalMs(Date.now() - began); setScreen('done');
+          const total = Date.now() - began;
+          setResult(event.result); setTotalMs(total); setScreen('done');
+          setHistory(addEntry(makeEntry({ ...info, totalMs: total, result: event.result })));
         }
       }
     } catch (failure) {
@@ -79,25 +89,35 @@ export default function App() {
   }, [goal, files, ready]);
 
   const backToInputs = () => { setScreen('input'); setOpenId(null); };
+  const openSaved = (entry) => {
+    setResult(entry.result); setTotalMs(entry.totalMs || 0); setError(''); setOpenId(null);
+    setRun({ goal: entry.goal, fileNames: entry.fileNames, savedAt: entry.savedAt });
+    setRecentOpen(false); setScreen('done');
+  };
   const reset = () => { setGoal(''); setFiles([]); setFileError(''); setResult(null); setError(''); backToInputs(); };
 
   const final = useMemo(() => (result ? statesFromResult(result) : null), [result]);
   const summary = useMemo(() => (result ? summarize(result) : null), [result]);
   const states = screen === 'done' && final ? final.states : progress.states;
-  const steps = visibleSteps(screen === 'done' && final ? final.hasFix : progress.hasFix);
+  // The input screen always previews the six standard steps, whatever the last run did.
+  const steps = visibleSteps(screen === 'input' ? false : screen === 'done' && final ? final.hasFix : progress.hasFix);
   const currentStep = steps.find((step) => step.id === progress.current) || STEPS[0];
   const openIndex = steps.findIndex((step) => step.id === openId);
   // After a run the panel reads the final result; before that it shows the backend's messages so far.
   const detail = openIndex < 0 ? null
     : screen === 'done' ? stepDetails(openId, result)
     : liveDetails(openId, progress, { stopped: screen === 'error' });
-  const paperLabel = files.length === 1 ? files[0].name : `${files.length} papers`;
+  const paperLabel = run.fileNames.length === 1 ? run.fileNames[0] : `${run.fileNames.length} papers`;
+  const fromRecent = run.savedAt !== null;
 
   return (
     <div className="page">
       <header className="top">
         <Logo />
-        <button type="button" className="btn pill" onClick={() => setAbout(true)}>How it works</button>
+        <div className="top-actions">
+          <button type="button" className="btn pill" disabled={running} onClick={() => setRecentOpen(true)}>Recent</button>
+          <button type="button" className="btn pill" onClick={() => setAbout(true)}>How it works</button>
+        </div>
       </header>
 
       <main className="main">
@@ -160,6 +180,11 @@ export default function App() {
           {screen === 'done' && summary && (
             <section className="heading result">
               <h1>{summary.title}</h1>
+              <div className="meta">
+                <span>{paperLabel}</span>
+                {fromRecent && <span>Saved {formatWhen(run.savedAt)}</span>}
+                <button type="button" className="btn pill small" onClick={() => setGoalOpen(true)}>View your goal</button>
+              </div>
               <p className={`status tone-${summary.tone}`}>
                 <span className="status-icon" aria-hidden="true">
                   <Icon size={15} width={3}
@@ -185,7 +210,7 @@ export default function App() {
                 {summary.kind === 'no_match' && (
                   <button type="button" className="btn primary big" onClick={backToInputs}>Change your goal</button>
                 )}
-                <button type="button" className="btn outline big" onClick={reset}>Start a new baseline</button>
+                <button type="button" className="btn outline big" onClick={fromRecent ? backToInputs : reset}>Start a new baseline</button>
               </div>
               {summary.note && <p className="note">{summary.note}</p>}
             </section>
@@ -231,7 +256,11 @@ export default function App() {
       </main>
 
       {about && <AboutDialog onClose={() => setAbout(false)} />}
-      {goalOpen && <GoalDialog goal={goal.trim()} fileNames={files.map((file) => file.name)} onClose={() => setGoalOpen(false)} />}
+      {goalOpen && <GoalDialog goal={run.goal} fileNames={run.fileNames} onClose={() => setGoalOpen(false)} />}
+      {recentOpen && (
+        <RecentDialog entries={history} onOpen={openSaved} onClose={() => setRecentOpen(false)}
+          onRemove={(id) => setHistory(removeEntry(id))} />
+      )}
     </div>
   );
 }

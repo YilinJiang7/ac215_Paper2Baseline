@@ -58,6 +58,7 @@ To try the screens without real models, point it at the stub in `../e2e/stub_bac
 | `src/components.jsx` | Step track, step details panel, "How it works" dialog, icons |
 | `src/pipeline.js` | Pure logic: progress events to step states, result to summary and step details |
 | `src/api.js` | Calls the backend and reads the NDJSON progress stream |
+| `src/history.js` | "Recent" list: the last 5 finished baselines, kept in the browser's localStorage |
 | `src/styles.css` | All styling (notebook paper background, one red-brown accent) |
 | `src/*.test.js` | Unit tests for `pipeline.js` and `api.js` |
 
@@ -70,6 +71,9 @@ To try the screens without real models, point it at the stub in `../e2e/stub_bac
   steps are marked as skipped.
 - A started run is never retried automatically, so a second experiment cannot start by
   accident. After an error the goal and papers are kept for a manual retry.
+- **Recent** (top right) reopens one of the last 5 finished baselines. They are stored in
+  this browser only (localStorage), not on the backend; their Download button uses the
+  same backend route and works while the server still has the generated files.
 - A finished step can be opened while the run is still going: it shows the backend's own
   progress messages for that step. The full details replace them when the run ends,
   because they are read from the final result.
