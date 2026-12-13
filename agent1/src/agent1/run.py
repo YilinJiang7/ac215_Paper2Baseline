@@ -36,9 +36,10 @@ from .unit_prompt import UNIT_VERSION, paper_context
 from .units import SPLIT_TOKENS, make_units
 
 SCHEMA_VERSION = "paper-skill-v2"
-# Fine-tuned step 2 model (tuning job 6959540267426775040). A new tuning run makes a
+# Fine-tuned step 2 model (job 6959540267426775040, version 1, checkpoint 2).
+# Serving restored on 2026-12-12; see docs/milestone5/. A new tuning run makes a
 # new endpoint: set AGENT1_UNIT_MODEL instead of editing this line.
-TUNED_ENDPOINT = "projects/959795059814/locations/us/endpoints/9195822673509220352"
+TUNED_ENDPOINT = "projects/959795059814/locations/us/endpoints/8538156390424772608"
 UNIT_MODEL = os.getenv("AGENT1_UNIT_MODEL", TUNED_ENDPOINT)
 UNIT_THINKING = types.ThinkingLevel.MINIMAL
 WORKERS = int(os.getenv("AGENT1_WORKERS", "8"))

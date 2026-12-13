@@ -68,6 +68,14 @@ class DeploymentContracts(unittest.TestCase):
                 ms5.node_for_data("kind-p2b-ms5-check")
             execute.assert_not_called()
 
+    def test_cloud_creation_uses_an_isolated_kubeconfig(self):
+        command = next(c for c in ms5.bootstrap_commands(config()) if c[1:3] == ["container", "clusters"])
+        with patch.object(ms5, "run") as execute:
+            execute.side_effect = [subprocess.CompletedProcess([], 1, "", "NOT_FOUND"),
+                                   subprocess.CompletedProcess([], 0)]
+            ms5.execute_bootstrap(command)
+            self.assertEqual(execute.call_args.kwargs["env"]["KUBECONFIG"], str(ms5.ROOT / "infra/gke.kubeconfig"))
+
     def test_ci_rollout_does_not_require_node_iam_or_model_mutation(self):
         calls = []
         def fake(command, **kw):
@@ -114,6 +122,9 @@ class DeploymentContracts(unittest.TestCase):
     def test_oidc_uses_numeric_owner_repo_and_trusted_refs(self):
         cmds, variables = github_oidc.identity_commands(config())
         provider = next(c for c in cmds if "create-oidc" in c)
+        pool = next(c for c in cmds if "workload-identity-pools" in c and "create" in c)
+        display_name = next(x.split("=", 1)[1] for x in pool if x.startswith("--display-name="))
+        self.assertLessEqual(len(display_name), 32)
         condition = next(x for x in provider if x.startswith("--attribute-condition="))
         for expected in ("repository_id == '1396323217'", "repository_owner_id == '230962506'",
                          "refs/heads/main", "refs/heads/milestone5"):

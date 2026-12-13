@@ -33,13 +33,13 @@ DATA_SERVICES = tuple(s for s in SERVICES if s != "frontend")
 DATA_LABEL = "paper2baseline.io/data-node"
 APP_LABEL = "app.kubernetes.io/part-of"
 KUBECTL = os.getenv("KUBECTL_BIN", "kubectl")
-DEFAULT_MODEL = "projects/959795059814/locations/us/endpoints/9195822673509220352"
+DEFAULT_MODEL = "projects/959795059814/locations/us/endpoints/8538156390424772608"
 
 
-def run(args, *, capture=False, check=True, input_text=None):
+def run(args, *, capture=False, check=True, input_text=None, env=None):
     """No shell interpolation. Never log environment variables or Secret contents."""
     result = subprocess.run(list(map(str, args)), cwd=ROOT, text=True,
-                            input=input_text, capture_output=capture, check=False)
+                            input=input_text, capture_output=capture, check=False, env=env)
     if check and result.returncode:
         raise RuntimeError(f"Command failed ({result.returncode}): {shlex.join(list(map(str, args)))}\n"
                            + (result.stderr.strip() if capture else "See command output."))
@@ -302,7 +302,11 @@ def execute_bootstrap(command):
             return
         if "NOT_FOUND" not in found.stderr and "not found" not in found.stderr.lower():
             raise RuntimeError("Could not inspect resource before creation: " + found.stderr.strip())
-    run(command)
+    if command[1:3] == ["container", "clusters"] and "create" in command:
+        # gcloud cluster creation can implicitly select a kubectl context.
+        run(command, env={**os.environ, "KUBECONFIG": str(ROOT / "infra/gke.kubeconfig")})
+    else:
+        run(command)
 
 
 VERIFY_PY = r'''

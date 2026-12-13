@@ -51,9 +51,10 @@ results. Re-running the judge skips successful judgments and retries failures;
 it refuses changed inputs, predictions or rubric. The upload script supports
 `--mode offline`, `--entity`, `--project` and an optional `--base-url` API host.
 
-Default inference models: `gemini-3.5-flash-lite` and
+Models used for the reported evaluation: `gemini-3.5-flash-lite` and
 `projects/959795059814/locations/us/endpoints/9195822673509220352`.
 Both use temperature 0 and MINIMAL thinking. Tuned requests are routed to `us`.
+The original model version 1 / checkpoint 2 is now served at `projects/959795059814/locations/us/endpoints/8538156390424772608` after endpoint recovery; the historical results below retain their original endpoint identifier.
 The judge is `gemini-3.8-flash`, temperature 0, HIGH thinking (this model rejected
 MINIMAL). No model identities or variant labels are provided in the judge input.
 

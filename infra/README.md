@@ -32,6 +32,9 @@ Only the React/nginx service is exposed publicly. Backend services are ClusterIP
 | File | Purpose |
 |---|---|
 | `ms5.py` | Render/apply manifests; inspect cloud; record service/storage/runner checks and replica counts; create a QR only after HTTP 200 |
+| `paper_smoke.py` | Process a synthetic PDF through the real Agent 1 container; remove only its own test files |
+| `model_smoke.py` | Two tiny live predictions to check runtime Workload Identity and model availability; not quality evaluation |
+| `restore_summarizer.py` | Operator recovery of the original evaluated model version/checkpoint on a shared Gemini endpoint |
 | `build_images.py` | Build all five images; processor uses repository-root context so Agent 1 is included; GKE images target AMD64 |
 | `github_oidc.py` | Print/apply repo-scoped short-lived GitHub authentication plus namespace rollout RBAC |
 | `deploy-job.yml.example` | Inactive job fragment for Tong to connect after CI and ML checks pass |
@@ -69,7 +72,7 @@ Target project: `paper2baseline` (`959795059814`). New resources:
 
 Budget estimate checked December 12, 2026: roughly **US$6–8/day before credits** for an idle, continuously running deployment, excluding model calls, internet egress, image retention and unusual usage. This is an estimate, not a cap. The worker alone is about $3.22/day at the published Iowa on-demand rate; GKE management is $2.40/day before any eligible billing-account credit. Add disks, forwarding rules and external IP charges. Verify the final resources and billing account before creation. Sources: [GKE pricing](https://cloud.google.com/kubernetes-engine/pricing), [VM pricing](https://cloud.google.com/compute/all-pricing), [network pricing](https://cloud.google.com/vpc/network-pricing), [load balancer pricing](https://cloud.google.com/load-balancing/pricing).
 
-At preparation time, GKE API enablement and cloud creation are pending. The local Kubernetes evidence is not a GCP deployment. `plan`, `render`, and `github_oidc.py` without `--execute` do not create cloud resources. Explicitly review the access/cost plan before running the creation commands below.
+The GKE cluster is now running and the React application is reachable at **http://34.133.236.188**. Actual cloud evidence is in `docs/milestone5/gke-*`. The initial local evidence is retained separately. The legacy Agent 1 endpoint returned 404. The same original model version 1 / checkpoint 2 is now restored at `projects/959795059814/locations/us/endpoints/8538156390424772608`; live model calls and synthetic PDF processing have passed. Full evidence and model provenance are in the evidence README. `plan`, `render`, and `github_oidc.py` without `--execute` do not create cloud resources. Explicitly review the access/cost plan before running the creation commands below.
 
 ## First cloud deployment — operator
 
@@ -103,6 +106,15 @@ uv run --project infra python infra/ms5.py scale \
 
 `verify` calls all five service health routes, lists skills through the backend API, checks invalid upload handling, writes a unique marker in the processor and reads it from all four data services, then submits a small synthetic program to the real runner API and checks its returned metrics and non-root UID. It deletes only its own marker and synthetic run. There are no paid model calls. A successful verification is infrastructure acceptance, not an end-to-end PDF-to-baseline/model-quality evaluation.
 
+The optional cloud model-access smoke test makes two small billable prediction requests, confirms the runtime service-account identity, and records model availability. It does not judge response quality or replace the ML gate:
+
+```bash
+uv run --project infra python infra/model_smoke.py \
+  --context gke_paper2baseline_us-central1-a_paper2baseline-ms5
+uv run --project infra python infra/paper_smoke.py \
+  --context gke_paper2baseline_us-central1-a_paper2baseline-ms5
+```
+
 `scale` issues these commands (with the explicit context added):
 
 ```bash
@@ -128,7 +140,7 @@ uv run --project infra python infra/github_oidc.py \
   --context gke_paper2baseline_us-central1-a_paper2baseline-ms5 --execute
 ```
 
-Copy the eight non-secret repository variables printed by the script into GitHub Settings → Secrets and variables → Actions → Variables. These identifiers are not private keys. Do not create a JSON service-account key.
+The eight non-secret variables are already configured for this project. For another setup, copy the variables printed by the script into GitHub Settings → Secrets and variables → Actions → Variables. These identifiers are not private keys. Do not create a JSON service-account key.
 
 | Variable | Planned value |
 |---|---|
@@ -141,7 +153,7 @@ Copy the eight non-secret repository variables printed by the script into GitHub
 | `GCP_WIF_PROVIDER` | `projects/959795059814/locations/global/workloadIdentityPools/p2b-ms5-github/providers/github` |
 | `GCP_DEPLOY_SERVICE_ACCOUNT` | `p2b-ms5-deployer@paper2baseline.iam.gserviceaccount.com` |
 
-The deploy identity gets cluster metadata viewing, image push access on this repository, and a namespaced rollout Role. It cannot directly read Secrets, mutate nodes/volumes/identities, or change RBAC. Application deployment authority still permits changing running application code; restrict repository write access accordingly. Local validation exercises an actual rollout while impersonating this identity and checks denied permissions. Cloud IAM/OIDC still requires a real GitHub run after setup.
+The deploy identity gets cluster metadata viewing, image push access on this repository, and a namespaced rollout Role. It cannot directly read Secrets, mutate nodes/volumes/identities, or change RBAC. Application deployment authority still permits changing running application code; restrict repository write access accordingly. Both local and actual GKE validation exercised a rollout while impersonating this identity and checked denied permissions. Cloud IAM and the WIF provider are configured. A real GitHub OIDC token exchange still needs verification when Tong integrates the deployment job.
 
 Tong should insert `deploy-job.yml.example` into the existing workflow, replace the `needs` entries with the actual unit/integration/ML-gate job IDs, and preserve the `push` to `main` condition. Do not grant cloud credentials to PR tests. The `milestone5` ref is allowed for a separately reviewed manual rehearsal; the example does not trigger deployments there. No automatic deployment is currently activated by this directory. Use `deploy --app-only` in CI so node labels, ServiceAccounts, storage, namespace and promoted models remain operator/ML-owned. The role assumes operator-created `application-config` already exists.
 
@@ -184,3 +196,9 @@ Use `kubectl --context kind-p2b-ms5-check -n paper2baseline port-forward service
 Only delete resources created for this milestone after saving the required files/evidence and obtaining team agreement. Deleting a PVC can delete its persistent disk. Deleting the cluster does not necessarily remove retained volumes, image storage, IAM bindings or unrelated resources. Inspect remaining disks, forwarding rules, external addresses and Artifact Registry images afterward. Do not delete existing Vertex AI endpoints or the project's previous Cloud Run services as part of this cleanup.
 
 Sources for implementation: [Google's GitHub federation guide](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines), [GitHub auth action](https://github.com/google-github-actions/auth), [GKE credentials action](https://github.com/google-github-actions/get-gke-credentials), [kind quick start](https://kind.sigs.k8s.io/docs/user/quick-start/).
+
+## Restored model serving
+
+The historical Agent 1 endpoint `9195822673509220352` returned 404 with both operator and runtime credentials. Its model still exists: `projects/959795059814/locations/us/models/1610107235529129984@1`, checkpoint `2`, tuning job `6959540267426775040`. Serving was restored to `projects/959795059814/locations/us/endpoints/8538156390424772608`. The same model version/checkpoint is used; no training, model copy, dedicated VM or GPU was provisioned. Historical evaluation outputs retain their original endpoint identifier. This recovery does not claim a new quality score or replace the team's ML deployment gate.
+
+`restore_summarizer.py` is an operator-only, project-specific recovery tool with model identity checks and resumable operation state in `infra/evidence/gke/summarizer-recovery.json`. It refuses a different tuning job, version or checkpoint. The restored model uses a shared managed-Gemini endpoint; [Google documents per-token prediction billing and no separate endpoint cost](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/deploy/overview). Existing serving has already been recovered; do not create another endpoint for routine app deployments.

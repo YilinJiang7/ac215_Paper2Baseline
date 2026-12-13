@@ -212,7 +212,7 @@ VOL="--execution-environment=gen2 --add-volume=name=shared-data,type=cloud-stora
 gcloud run deploy paper-processor $R --image=$REPO/paper-processor:milestone3 --port=8001 \
   --service-account=$SA --memory=2Gi --cpu=1 --timeout=900 --concurrency=1 \
   --min-instances=0 --max-instances=2 --no-allow-unauthenticated $VOL \
-  --set-env-vars=GOOGLE_CLOUD_PROJECT=paper2baseline,DATA_ROOT=/data/runtime,AGENT1_UNIT_MODEL=projects/959795059814/locations/us/endpoints/9195822673509220352
+  --set-env-vars=GOOGLE_CLOUD_PROJECT=paper2baseline,DATA_ROOT=/data/runtime,AGENT1_UNIT_MODEL=projects/959795059814/locations/us/endpoints/8538156390424772608
 
 gcloud run deploy backend $R --image=$REPO/backend:milestone3 --port=8000 \
   --service-account=$SA --memory=1Gi --timeout=900 --concurrency=1 \

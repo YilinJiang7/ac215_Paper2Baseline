@@ -32,7 +32,7 @@ def identity_commands(cfg):
     commands = [
         ["gcloud", "iam", "service-accounts", "create", "p2b-ms5-deployer", f"--project={project}"],
         ["gcloud", "iam", "workload-identity-pools", "create", pool,
-         f"--project={project}", "--location=global", "--display-name=Paper2Baseline Milestone 5 GitHub"],
+         f"--project={project}", "--location=global", "--display-name=Paper2Baseline MS5 GitHub"],
         ["gcloud", "iam", "workload-identity-pools", "providers", "create-oidc", "github",
          f"--project={project}", "--location=global", f"--workload-identity-pool={pool}",
          "--issuer-uri=https://token.actions.githubusercontent.com",
