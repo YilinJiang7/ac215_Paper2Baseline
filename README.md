@@ -27,8 +27,8 @@ Status below is based on the code and deployment checked on December 12, 2026
 | Demonstrate manual replica scaling | Completed: dataset-agent **1 → 3 → 1**, with commands, timestamps and readiness logs | Mingjiao |
 | GitHub deployment authentication and showcase QR | WIF provider, deploy identity and eight repository variables configured; QR generated. Actual GitHub OIDC exchange remains to be verified by the deployment workflow | Mingjiao / Tong |
 | Keep `/data` on the existing shared bucket | Mounted through GCS FUSE CSI: existing `runtime/` prefix → `/data`; [roundtrip evidence](docs/milestone5/gke-bucket-storage.json) | Mingjiao |
-| Unit/API integration tests and 70% API/backend coverage | Existing PR CI runs component/API tests, frontend tests and image smoke checks; current blocking coverage gates are **50%**, not 70%. Complete the coverage increase and untested module/function list | Tong |
-| Automatic deployment after merge to `main` | Pending: deployment job fragment is prepared but inactive; workflow integration and main-merge deployment need verification | Tong |
+| Unit/API integration tests and 70% API/backend coverage | CI enforces **70%** on backend, processor, dataset agent and runner (measured 94–100%); new service integration tests run the backend against the real Dataset Agent and Runner; [untested functions and modules](docs/UNTESTED.md) are listed with reasons and in every CI run | Tong |
+| Automatic deployment after merge to `main` | `deploy-gke` job in [CI](.github/workflows/ci.yml): after every check passes, a push to `main` builds the five images and rolls them out with GitHub OIDC. Takes effect once `milestone5` is merged into `main`; the first run verifies the OIDC exchange | Tong |
 | Automated retraining on new data or code | Pending integration: data preparation and tuning components exist; evaluation, triggers and candidate-model output still need wiring | Ylesia |
 | Shadow testing, quality thresholds and model promotion | Pending: define and document metrics/thresholds, test candidates and connect promotion to the application | Hezi / Ylesia |
 | Application reads the current promoted model | Pending: agree on `current.json` and implement runtime lookup; current deployment reads an endpoint from a ConfigMap | Ylesia / Hezi |
@@ -163,29 +163,42 @@ HTTP/API checks passed, but a live GKE browser walkthrough has not yet been reco
 
 ## 4. CI/CD
 
-[The active CI workflow](.github/workflows/ci.yml) runs on pull requests and
-milestone/main pushes. It runs Ruff, six Python test suites with coverage,
-frontend unit tests/build, Playwright browser tests, and build/health checks of
-all five container images. External model/provider calls are replaced by fakes;
-CI tests need no Google credentials. Browser tests use a stub backend.
+[One GitHub Actions workflow](.github/workflows/ci.yml) tests every pull request
+and every push to `milestone5` or `main`, and deploys after a merge to `main`:
 
-Backend, processor, dataset-agent and runner currently enforce **50%** line
-coverage. Agent 1 and fine-tuning coverage are report-only. Milestone 5 requires
-**at least 70% for API/backend code**, plus documentation of untested functions
-and modules. Coverage/JUnit files are uploaded as `test-results-*` artifacts;
-browser screenshots and logs are in `e2e-artifacts`.
+```text
+lint -> 6 Python test suites (coverage) -> build + health check of 5 images -> CI result -> deploy to GKE
+     -> frontend unit tests + build ----------------------------------------> CI result    (push to main)
+     -> browser end-to-end tests (stub backend) ----------------------------> CI result
+     -> service integration (backend + dataset agent + runner) -------------> CI result
+     -> deployment tooling tests -------------------------------------------> CI result
+```
 
-The [deployment job fragment](infra/deploy-job.yml.example) is not active. Tong
-will connect it after the actual passing test and ML-gate jobs, verify GitHub
-OIDC authentication, and deploy when changes merge to `main`. GCP deployment
-uses Workload Identity Federation rather than a JSON service-account key.
-[Configured repository variables](docs/milestone5/github-deployment-variables.json)
-are non-secret resource identifiers. Cloud rollout permissions were tested using
-Kubernetes impersonation; that is separate from a GitHub-issued OIDC token exchange.
+**Testing.** External model/provider calls are replaced by fakes, so tests need
+no Google credentials. Backend, processor, dataset agent and runner must keep
+**at least 70%** line coverage (measured 94–100%); Agent 1 and fine-tuning
+coverage are report-only. Each test job's summary shows the coverage table and
+the functions no test runs; [docs/UNTESTED.md](docs/UNTESTED.md) explains why
+they are untested. The integration job starts the real Dataset Agent and Code
+Runner servers and sends a `/pipeline` request through them: real HTTP calls,
+real dataset files on a shared folder, the generated program running in the
+Runner, and the evaluator reading its results; only model answers are scripted.
+Details: [Testing guide](docs/TESTING.md).
 
-Application-only rollouts currently preserve the `approved-model` ConfigMap.
-The CI deployment and ML promotion workflows must agree on model ownership before
-automatic deployment is enabled. [Deployment handoff](infra/README.md#github-credentials--handoff-to-tong).
+**Deployment.** The `deploy-gke` job runs only after **CI result** passes, and
+only for a push to `main` (a merged pull request) or a manual run with *deploy*
+ticked on `main`/`milestone5`; pull requests never receive cloud access. It signs
+in through GitHub OIDC and Workload Identity Federation as
+`p2b-ms5-deployer` (no JSON key; [repository variables](docs/milestone5/github-deployment-variables.json)),
+builds and pushes the five images tagged with the commit SHA, and runs
+`infra/ms5.py deploy --app-only`, which updates Deployments, Services and
+ConfigMaps and waits for every rollout. The promoted model (`approved-model`
+ConfigMap), storage, identities and nodes are not changed by CI. When the ML
+quality gate becomes a workflow job, it is added to the deploy job's `needs`.
+
+Coverage/JUnit files are uploaded as `test-results-*` artifacts; browser
+screenshots and logs are in `e2e-artifacts`; the deploy job's summary records the
+deployed commit and the resulting Deployments.
 
 ## 5. ML retraining and model promotion
 

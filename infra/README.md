@@ -42,7 +42,7 @@ Only the React/nginx service is exposed publicly. Backend services are ClusterIP
 | `restore_summarizer.py` | Operator recovery of the original evaluated model version/checkpoint on a shared Gemini endpoint |
 | `build_images.py` | Build all five images; processor uses repository-root context so Agent 1 is included; GKE images target AMD64 |
 | `github_oidc.py` | Print/apply repo-scoped short-lived GitHub authentication plus namespace rollout RBAC |
-| `deploy-job.yml.example` | Inactive job fragment for Tong to connect after CI and ML checks pass |
+| `deploy-job.yml.example` | The reviewed deploy-job fragment; active as `deploy-gke` in `.github/workflows/ci.yml` |
 | `test_deployment.py` | Storage placement, identity separation, model preservation, context and failure-recovery tests |
 | `../docs/milestone5/` | Actual validation evidence and cloud deployment status |
 
@@ -178,7 +178,7 @@ The eight non-secret variables are already configured for this project. For anot
 
 The deploy identity gets cluster metadata viewing, image push access on this repository, and a namespaced rollout Role. It cannot directly read Secrets, mutate nodes/volumes/identities, or change RBAC. Application deployment authority still permits changing running application code; restrict repository write access accordingly. Both local and actual GKE validation exercised a rollout while impersonating this identity and checked denied permissions. Cloud IAM and the WIF provider are configured. A real GitHub OIDC token exchange still needs verification when Tong integrates the deployment job.
 
-Tong should insert `deploy-job.yml.example` into the existing workflow, replace the `needs` entries with the actual unit/integration/ML-gate job IDs, and preserve the `push` to `main` condition. Do not grant cloud credentials to PR tests. The `milestone5` ref is allowed for a separately reviewed manual rehearsal; the example does not trigger deployments there. No automatic deployment is currently activated by this directory. Use `deploy --app-only` in CI so node labels, ServiceAccounts, storage, namespace and promoted models remain operator/ML-owned. The role assumes operator-created `application-config` already exists.
+The fragment is now the `deploy-gke` job in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml). It needs `ci-ok` (every test, integration, deployment-tooling and image job), runs for a push to `main` or a manual run with *deploy* ticked on `main`/`milestone5`, and keeps the `push` to `main` condition; add the ML gate job to its `needs` once it exists. `deploy-job.yml.example` is kept as the reviewed original. Do not grant cloud credentials to PR tests. The `milestone5` ref is allowed for a manual rehearsal (Actions → CI → Run workflow on `milestone5` with *deploy* ticked); pushes to `milestone5` never deploy. Use `deploy --app-only` in CI so node labels, ServiceAccounts, storage, namespace and promoted models remain operator/ML-owned. The role assumes operator-created `application-config` already exists.
 
 The `main` branch initially has only a README. The team needs to integrate/review the milestone branch into `main` before relying on a main-merge deployment. No force push or main merge is performed by these tools.
 
