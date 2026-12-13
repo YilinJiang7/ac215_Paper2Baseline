@@ -48,6 +48,8 @@ The runtime `approved-model` ConfigMap and the repository defaults now use the r
 
 Recovery records: [initial runtime failure](gke-model-access-before-recovery.json), [operator diagnostic](gke-original-endpoint-check.json), [resumable recovery record](gke-summarizer-recovery.json), [actual deployed model identity](gke-restored-endpoint.json), and [successful runtime checks](gke-model-access.json).
 
+[Legacy endpoint investigation](endpoint-investigation.md): prior successful calls were found, but no matching deletion/undeployment event. The cause of the old endpoint's unavailability remains unconfirmed.
+
 ## Handoff
 
 - **Tong:** insert [the inactive deployment job fragment](../../infra/deploy-job.yml.example) after the actual unit/integration/ML-gate jobs. The identity and variables are ready. A real GitHub OIDC token exchange and automatic deployment still need verification when that workflow is integrated. The actual GKE permission test used Kubernetes impersonation, not a GitHub-issued OIDC token.
