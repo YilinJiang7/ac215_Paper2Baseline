@@ -133,9 +133,10 @@ A successful exit and evaluation `ok` are separate signals. Synthetic data is
 
 ## 7. Frontend
 
-**Cloud frontend:** [Open Paper2Baseline](https://frontend-62fjn5gcrq-uc.a.run.app/). It still
-serves the Milestone 4 Streamlit interface until the new frontend image is deployed.
-For local access, start Compose and use the frontend URL in [section 4](#4-setup-and-local-run).
+The frontend is a React site served by nginx. Source and its own guide:
+[frontend/](frontend/) and [frontend/README.md](frontend/README.md). To use it, start
+Compose and open the frontend URL from [section 4](#4-setup-and-local-run)
+(http://127.0.0.1:8501/ by default).
 
 1. Describe what you want to build, add one or more paper PDFs, then select **Build baseline**.
 2. Watch the steps finish live: Read paper, Check relevance, Find or write code,
@@ -152,9 +153,9 @@ For local access, start Compose and use the frontend URL in [section 4](#4-setup
 "Ready" is shown only when execution succeeded and the evaluation is `ok`. A suspicious
 result, a missing evaluation or a failed repair is shown as a warning or a failure.
 Repository recommendations are not executed. JSON-format retries appear in the live
-status; interrupted streams are not automatically restarted. The page no longer offers
-the JSON records (dataset card, execution, evaluation) as downloads; they remain in the
-pipeline response and on the shared volume. See [frontend/README.md](frontend/README.md).
+status; interrupted streams are not automatically restarted. The page offers the
+generated code as its one download; the JSON records (dataset card, execution,
+evaluation) remain in the pipeline response and on the shared volume.
 
 | Inputs | Live steps | Outcome and step details |
 |---|---|---|
@@ -164,17 +165,17 @@ These screenshots show the real interface in the browser-test setup: a stand-in 
 replays the recorded AdOGD result described below. The metrics are the recorded ones;
 the elapsed time on the last screenshot (seconds) is not the time of a real run.
 
-**Real local runs.** In Milestone 4 an AdOGD experiment completed in **6 min 13 s**, with
-execution `succeeded`, evaluation `ok`, test accuracy **76.6%**, and synthetic data
-marked `not_comparable`; it did not need execution-driven repair
-([screenshot in the previous interface](docs/images/local-compose-result.jpg)).
-On 2026-12-12 the same paper and goal were run through the React frontend on the local
-five-service stack: the steps updated live and the generated ZIP downloaded. No JSON
-record was saved for that second run.
+**Real local runs.** An AdOGD experiment on the local five-service stack completed in
+**6 min 13 s**, with execution `succeeded`, evaluation `ok`, test accuracy **76.6%**, and
+synthetic data marked `not_comparable`; it did not need execution-driven repair
+([recorded input](docs/validation/local-compose/experiment.json),
+[saved execution and evaluation records](docs/validation/local-compose/result.json)).
+That run was made in Milestone 4, before the interface changed. On 2026-12-12 the same
+paper and goal were run through this frontend on the same stack: the steps updated live
+and the generated ZIP downloaded. No JSON record was saved for that second run.
 
-[Validation procedure, baseline definitions and screenshots](docs/LOCAL_COMPOSE_VALIDATION.md) ·
-[Recorded experiment input](docs/validation/local-compose/experiment.json) ·
-[Saved execution/evaluation evidence](docs/validation/local-compose/result.json)
+**Public deployment.** The Cloud Run deployment has not been updated to this interface
+yet, so no public link is given here. It will be added when the new frontend is deployed.
 
 ## 8. API
 
