@@ -1,9 +1,14 @@
-"""Start the backend stub and the real Streamlit frontend, then give tests a browser page.
+"""Start the backend stub and the real React frontend, then give tests a browser page.
 
 Both servers run as child processes for the whole test session:
-  backend stub  uvicorn stub_backend:app       (this folder's environment)
-  frontend      streamlit run frontend/app.py  (the frontend's own uv environment,
-                with BACKEND_URL pointing at the stub)
+  backend stub  uvicorn stub_backend:app   (this folder's environment)
+  frontend      the production build of frontend/, served by `vite preview`,
+                which forwards /api/* to the stub the way nginx forwards it
+                to the backend in the Docker image
+
+The frontend needs its Node dependencies once: `cd frontend && npm ci`.
+The build itself runs here at the start of every session, so the tests always
+see the current source.
 
 Environment variables:
   E2E_STUB_PORT, E2E_FRONTEND_PORT   ports (defaults 8765 and 8599)
@@ -29,7 +34,7 @@ FRONTEND_PORT = int(os.getenv("E2E_FRONTEND_PORT", "8599"))
 STUB_URL = f"http://127.0.0.1:{STUB_PORT}"
 FRONTEND_URL = f"http://127.0.0.1:{FRONTEND_PORT}"
 ARTIFACTS = Path(os.getenv("E2E_ARTIFACTS", E2E_DIR / "artifacts"))
-# Streamlit reruns the script after every interaction; give each check time to settle.
+HEADLINE = "Upload a paper. Get code that runs."
 expect.set_options(timeout=20_000)
 
 
@@ -51,27 +56,38 @@ def start(command: list[str], cwd: Path, env: dict[str, str], log: Path) -> subp
     return subprocess.Popen(command, cwd=cwd, env=env, stdout=handle, stderr=subprocess.STDOUT)
 
 
+def build_frontend(env: dict[str, str], log: Path) -> None:
+    if not (FRONTEND_DIR / "node_modules").is_dir():
+        raise RuntimeError("Frontend dependencies are missing. Run `npm ci` in frontend/ first.")
+    with log.open("w") as handle:
+        done = subprocess.run(["npm", "run", "build"], cwd=FRONTEND_DIR, env=env, stdout=handle, stderr=subprocess.STDOUT)
+    if done.returncode != 0:
+        raise RuntimeError(f"`npm run build` failed in frontend/:\n{log.read_text()}")
+
+
 @pytest.fixture(scope="session")
 def servers():
     ARTIFACTS.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, "PYTHONUNBUFFERED": "1"}
     stub_log, frontend_log = ARTIFACTS / "stub_backend.log", ARTIFACTS / "frontend.log"
+    build_frontend(env, ARTIFACTS / "frontend_build.log")
     stub = start(
         [sys.executable, "-m", "uvicorn", "stub_backend:app",
          "--host", "127.0.0.1", "--port", str(STUB_PORT)],
         E2E_DIR, env, stub_log,
     )
     frontend = start(
-        ["uv", "run", "--frozen", "streamlit", "run", "app.py",
-         "--server.headless", "true", "--server.address", "127.0.0.1",
-         "--server.port", str(FRONTEND_PORT), "--browser.gatherUsageStats", "false"],
+        ["npm", "run", "preview", "--", "--host", "127.0.0.1",
+         "--port", str(FRONTEND_PORT), "--strictPort"],
         FRONTEND_DIR,
-        {**env, "BACKEND_URL": STUB_URL, "PIPELINE_TIMEOUT": "60"},
+        {**env, "BACKEND_URL": STUB_URL},
         frontend_log,
     )
     try:
         wait_until_healthy(f"{STUB_URL}/health", stub, stub_log)
-        wait_until_healthy(f"{FRONTEND_URL}/_stcore/health", frontend, frontend_log)
+        wait_until_healthy(FRONTEND_URL, frontend, frontend_log)
+        # The same path the browser uses: frontend server -> /api -> backend stub.
+        wait_until_healthy(f"{FRONTEND_URL}/api/health", frontend, frontend_log)
         yield
     finally:
         for process in (frontend, stub):
@@ -92,14 +108,14 @@ def browser(servers):
 
 @pytest.fixture
 def page(browser, request):
-    # A new context per test: no cookies or Streamlit session carry over.
+    # A new context per test: no saved "Recent" baselines carry over from another test.
     context = browser.new_context(viewport={"width": 1400, "height": 1000}, accept_downloads=True)
     page = context.new_page()
     page.set_default_timeout(30_000)
     # Every test starts with an empty request log in the stub.
     urllib.request.urlopen(urllib.request.Request(f"{STUB_URL}/_stub/requests", method="DELETE"))
     page.goto(FRONTEND_URL)
-    page.get_by_text("1. Describe your experiment").wait_for()
+    page.get_by_role("heading", name=HEADLINE).wait_for()
     yield page
     failed = getattr(request.node, "rep_call", None) is not None and request.node.rep_call.failed
     page.screenshot(path=ARTIFACTS / f"{request.node.name}{'-FAILED' if failed else ''}.png", full_page=True)

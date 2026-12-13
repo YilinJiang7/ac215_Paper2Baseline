@@ -12,7 +12,7 @@ are independent services, while its Evaluator runs inside the backend.
 
 | Compose service | Container port | Responsibility | Main source |
 |---|---:|---|---|
-| `frontend` | 8501 | Upload form, live progress, four result tabs, downloads | `frontend/app.py`, `agent4_ui.py`, `progress_ui.py` |
+| `frontend` | 8501 | nginx serves the React site and forwards `/api/*` to the backend; inputs, live step track, outcome, step details, code download | `frontend/src/App.jsx`, `pipeline.js`, `api.js`, `nginx.conf.template` |
 | `agent-backend` | 8000 | Orchestration, Agent 2, Agent 3 and Agent 4 evaluation | `backend/src/main.py`, `purpose_agent.py`, `code_agent.py`, `validation.py`, `result_evaluator.py` |
 | `paper-processor` | 8001 | PDF extraction; Agent 1 outline, unit summaries, merge and metadata | `paper_processor/src/`, `agent1/` |
 | `dataset-agent` | 8003 | Infer data requirements, prepare a small dataset, write a dataset card | `dataset_agent/src/` |
@@ -26,7 +26,7 @@ and tested independently of the frontend.
 
 ```mermaid
 flowchart LR
-    User[Researcher] --> UI[Streamlit frontend]
+    User[Researcher] --> UI[React frontend served by nginx]
     UI -->|POST /pipeline/stream: PDFs and purpose| B[FastAPI backend: Agents 2 and 3 plus Evaluator]
     B -->|NDJSON progress, heartbeats and terminal result or error| UI
     B -->|POST /process| P[Paper Processor: Agent 1]
@@ -54,36 +54,51 @@ The application uses an upload-and-results interface: its inputs are PDFs and an
 experiment specification. The implemented wireframe is:
 
 ```text
-Paper2Baseline                              Research → implementation
-[Hero: From research paper to your next baseline]
-[Understand papers] [Match goal] [Find/build code] [Validate]
-┌──────────────────────────────┬──────────────────────────────────┐
-│ Describe your experiment     │ Add your papers                  │
-│ Task, method and constraints │ PDF upload and selected files    │
-└──────────────────────────────┴──────────────────────────────────┘
-[Generate baseline →] [New experiment]
-[Current stage | completed stages | elapsed time | event history]
-[Paper Skills | Relevance | Code & download | Run & evaluation]
+Paper2Baseline                                   [Recent] [How it works]
+
+INPUT            Upload a paper. Get code that runs.
+                 ┌────────────────────────────────────────────────┐
+                 │ What do you want to build from this paper?     │
+                 │ [+ Add paper PDF]             [Build baseline] │
+                 └────────────────────────────────────────────────┘
+                 (o)────(o)────(o)────(o)────(o)────(o)   six steps, previewed
+
+RUNNING          Building your baseline   [0:42 elapsed] paper.pdf [View your goal]
+                 (✓)────(✓)────(●)────( )────( )────( )
+                 Read   Check  Find or Prepare Run in Evaluate
+                 paper  relev. write   data    sandbox
+                 [current step and the backend's latest message]
+
+DONE             Your baseline is ready
+                 ✓ Ran successfully in a sandbox   in 6 min 13 s
+                 [Download code]  [Start a new baseline]
+                 (✓)────(✓)────(✓)────(✓)────(✓)────(✓)
+                 [details of the step that was clicked]
 ```
 
-1. Enter a purpose and upload at least one PDF. Generate is disabled if either is missing.
-2. Submit once; follow backend stage events and ten-second connection heartbeats.
-   The progress bar counts four completed/skipped stages, not time remaining.
-3. Inspect Paper Skills and relevance. A repository recommendation skips execution.
-4. For generated code, inspect/download the ZIP, actual metrics, dataset files and
-   columns, evaluator report, installation/runtime log excerpts and JSON records.
-5. New experiment resets purpose, uploads and displayed results. It does not delete
-   stored artifacts. Editing inputs clears previous results to prevent stale results
-   being presented as belonging to the new inputs.
+1. Describe the goal and add at least one PDF. Build baseline is disabled if either is missing.
+2. Submit once; the step track follows backend stage events and ten-second connection
+   heartbeats. There is no percentage or time estimate. A finished step can be opened
+   during the run.
+3. The outcome is one of: ready, ran but needs a look, failed, an existing repository
+   (not run), or no matching paper. A repository recommendation skips execution.
+4. For generated code, download the ZIP and open a step for its details: paper facts,
+   relevance, files and review, dataset files and columns, run command and log excerpt,
+   actual metrics and the evaluator report. A seventh step, Fix and re-run, appears only
+   when a repair starts.
+5. Start a new baseline clears the goal and uploads. It does not delete stored
+   artifacts. Recent reopens one of the last five finished baselines from the browser's
+   local storage.
 
-The UI uses neutral backgrounds, blue primary actions, muted stage cards, and a
-brief paper illustration animation that respects reduced-motion preferences.
+The UI uses a notebook-paper background, one red-brown accent for actions and the step
+in progress, and ink for finished steps. Motion is limited to the running step and
+respects reduced-motion preferences. Product explanation lives behind How it works.
 
 ### Evolution from the original design
 
 The original MS1 wireframe shows submission, progress and result/download screens.
-These responsibilities now appear in the Streamlit form, live progress panel and
-result tabs. The implemented wireframe above describes the current layout; the
+These responsibilities now appear as three states of one screen: inputs, live step
+track and outcome. The implemented wireframe above describes the current layout; the
 mockup's proposed `/jobs` pages and resumable jobs were not implemented as APIs.
 
 ![Original Milestone 1 wireframe](images/milestone1-wireframe.png)
@@ -95,24 +110,27 @@ Skills, matching and recommended/generated code, without Agent 4 execution.
 
 Both historical assets are restored from tracked `docs/images/` files in the
 team's local milestone2 checkout at commit `d4ac90bd36473e8071d5cb0a1eda04bc8ad427b7`.
-The [previous MS4 interface screenshot](images/frontend-ms4.jpg)
-is retained as additional implementation history. Local MS4 verification and
+The [MS4 Streamlit interface screenshot](images/frontend-ms4.jpg)
+is retained as additional implementation history; Milestone 5 replaced that
+interface with the React frontend described above. Local MS4 verification and
 current screenshots are recorded in [the Compose validation report](LOCAL_COMPOSE_VALIDATION.md).
 
 | State | Visible behavior |
 |---|---|
-| Empty inputs / no results | Instructions, disabled Generate and result placeholder |
-| Running | Stage and substage history, elapsed time, connection heartbeats |
-| Invalid model JSON | Bounded format retry, recovery or explicit final error |
-| Existing repository | Notice that Agent 4 did not execute the recommended repository |
+| Empty inputs / no results | Headline, disabled Build baseline and a preview of the six steps |
+| Running | Step track, current step with the backend's latest message, elapsed time; finished steps can be opened |
+| Invalid model JSON | Bounded format retry shown in the live status, recovery or explicit final error |
+| Existing repository | "Found on GitHub. Not run here." with a link; data, run and evaluate steps marked skipped |
 | Execution succeeded | Separate evaluator verdict; no implied evaluation approval |
 | Missing evaluation / failed repair | Warning or error with the available attempt records |
 | Synthetic data | Warning that the result does not establish paper reproduction |
 
 ## 3. Technical architecture and code organization
 
-- **Frontend:** Streamlit session state; `app.py` owns input/reset and result tabs,
-  `progress_ui.py` consumes the response stream, and `agent4_ui.py` renders records.
+- **Frontend:** React (Vite build) served by nginx. `App.jsx` owns the screen states,
+  `api.js` reads the NDJSON response stream, `pipeline.js` turns events and the final
+  result into step states and details, and `history.js` keeps the Recent list in the
+  browser. nginx forwards `/api/*` to the backend, so the browser needs no CORS access.
 - **HTTP APIs:** FastAPI, Pydantic request models and requests-based service clients.
   `main.py` shares one pipeline implementation between JSON and streaming endpoints.
 - **Paper understanding:** PyMuPDF extracts text; the `agent1` package separates
@@ -191,7 +209,7 @@ so evaluation does not depend on a dataset directory under the new code run ID.
 ```mermaid
 sequenceDiagram
     actor U as Researcher
-    participant UI as Streamlit
+    participant UI as Frontend (React, nginx)
     participant B as Backend
     participant P as Paper Processor / Agent 1
     participant D as Dataset Agent
@@ -231,7 +249,7 @@ sequenceDiagram
             B-->>UI: Terminal result: code plus validation attempts
         end
     end
-    UI-->>U: Four result tabs, ZIP and JSON downloads
+    UI-->>U: Outcome, step details and ZIP download
 ```
 
 Progress/heartbeat events continue during long steps; the diagram shows one
@@ -307,13 +325,13 @@ not create laptop ADC. Follow [README setup](../README.md#4-setup-and-local-run)
 for initialization, URLs and troubleshooting. Named-volume artifacts survive
 normal `docker compose down`; removing the volume would remove local artifacts.
 
-CI covers lint, component tests, frontend AppTest, Playwright browser tests,
-image builds and health smoke checks. The Playwright job drives the real Streamlit
+CI covers lint, component tests, frontend unit tests and build, Playwright browser tests,
+image builds and health smoke checks. The Playwright job drives the real React
 frontend in headless Chromium against a backend stub, checking user flows without
 calling real models or the other application services. It is a required CI check.
 See [the test guide](TESTING.md) for commands, scenarios and report locations.
 The browser run across all five real services remains manual and is recorded in
-[the local Compose validation report](LOCAL_COMPOSE_VALIDATION.md). Neither AppTest
+[the local Compose validation report](LOCAL_COMPOSE_VALIDATION.md). Neither the unit tests
 nor the stub-backed browser suite establishes full-stack acceptance by itself;
 local Compose evidence must come from local containers, not be inferred from
 Cloud Run success.

@@ -14,7 +14,7 @@ This document describes how Paper2Baseline is tested: which tools are used, whic
 | Tool | Used for |
 |---|---|
 | [pytest](https://docs.pytest.org/) | Test runner for the six Python service/library suites |
-| Python `unittest` and Streamlit `AppTest` | Frontend rendering and session-state interactions without a browser |
+| [Vitest](https://vitest.dev/) | Frontend unit tests: progress events, outcome and step details, stream reader, Recent list |
 | [Playwright](https://playwright.dev/python/) (Chromium) | Browser end-to-end tests: a real browser clicks through the real frontend |
 | `pytest-cov` (coverage.py) | Coverage measurement and the coverage gate |
 | FastAPI `TestClient` (on `httpx`) | HTTP-level tests of the APIs without starting a server |
@@ -30,8 +30,8 @@ This document describes how Paper2Baseline is tested: which tools are used, whic
 |---|---|---|
 | Unit | One function or one guard on its own: resource names the model made up are dropped, an invalid decision falls back, unsafe file paths are rejected, metrics are flattened | `backend/tests/test_purpose_agent.py`, `test_code_agent.py`, `test_llm.py`; `agent1/tests/`; `finetune/tests/`; `runner/tests/test_spec.py` and others |
 | Integration | A request through the HTTP API with the code behind it running against files on disk: status codes, the ZIP download, the evaluation endpoint | `backend/tests/test_api.py`, `test_result_evaluator.py`; `paper_processor/tests/`; `runner/tests/test_api.py`; `dataset_agent/tests/test_api.py` |
-| Frontend regression | Result rendering, evaluation warnings, progress events, input changes and New experiment reset | `frontend/tests/test_agent4_ui.py`, `test_progress.py` |
-| Browser end-to-end | A headless Chromium uses the real Streamlit frontend like a user: inputs, upload, progress, result tabs, ZIP download, error display, fallback and reset. The backend is a stub with fixed answers | `e2e/test_user_flows.py`, stub in `e2e/stub_backend.py` |
+| Frontend unit | Progress events to step states, outcome wording (execution success never implies evaluation approval), step details, the NDJSON stream reader with fallback and no-retry rules, the Recent list | `frontend/src/pipeline.test.js`, `api.test.js`, `history.test.js` |
+| Browser end-to-end | A headless Chromium uses the real React frontend (its production build) like a user: inputs, upload, outcome, step details, ZIP download, error display, fallback, reset and Recent. The backend is a stub with fixed answers | `e2e/test_user_flows.py`, stub in `e2e/stub_backend.py` |
 | Smoke | Each service image starts and answers its health endpoint | CI job "Build and smoke test" (section 6) |
 | Manual browser acceptance | PDF upload through the real frontend, local five-service pipeline, metrics and evaluation | [Local Compose validation](LOCAL_COMPOSE_VALIDATION.md), including screenshots and actual JSON records |
 
@@ -46,11 +46,12 @@ section 8).
 
 | Test | User action | Checked |
 |---|---|---|
-| `test_generate_is_disabled_until_purpose_and_paper_are_given` | Types a purpose, uploads a PDF, then clears the purpose to spaces | "Generate baseline" is enabled only with both inputs; nothing is sent |
-| `test_successful_run_shows_every_result_tab_and_downloads_code` | Uploads two PDFs and runs the pipeline | Progress reaches 4/4; both files and the purpose reach `/pipeline/stream`; all four result tabs show the stub's papers, relevance, code and evaluation; the downloaded ZIP is valid |
-| `test_backend_error_is_shown_without_results` | Runs while the backend sends an error event | `Pipeline failed: <message>` is shown, no results appear, the user can retry |
+| `test_build_is_disabled_until_goal_and_paper_are_given` | Types a goal, uploads a PDF, then clears the goal to spaces | "Build baseline" is enabled only with both inputs; nothing is sent |
+| `test_successful_run_shows_result_step_details_and_downloads_code` | Uploads two PDFs and runs the pipeline | "Your baseline is ready" with the sandbox status and the not-a-reproduction note; both files and the goal reach `/pipeline/stream`; all six steps open the stub's papers, relevance, code, dataset, run and evaluation; the downloaded ZIP is valid |
+| `test_backend_error_is_shown_without_a_result` | Runs while the backend sends an error event | "The run stopped" with the server's message and the step it stopped at; no download; the request is not retried; goal and paper are kept |
 | `test_older_backend_without_streaming_falls_back_to_pipeline` | Runs against a backend without `/pipeline/stream` (404) | The frontend falls back to `POST /pipeline` and shows the result |
-| `test_new_experiment_clears_inputs_and_results` | Clicks "New experiment" after a run | Purpose, uploaded files and results are cleared; the button is disabled again |
+| `test_start_a_new_baseline_clears_inputs_and_result` | Clicks "Start a new baseline" after a run | Goal, uploaded files and result are cleared; the button is disabled again |
+| `test_recent_reopens_a_finished_baseline_after_a_reload` | Finishes a run, reloads the page, opens Recent | The saved baseline is listed, reopens with its step details and goal, and leaving it gives an empty form |
 
 The stub chooses the scenario from a marker in the purpose text (`[fail]`,
 `[legacy]`, otherwise success) and records every upload at
@@ -70,7 +71,7 @@ and artifacts contain JUnit counts and `coverage.xml`.
 | `dataset_agent/` | 50% | Dataset requirement, resolving and preparing data, synthetic data, API and command line |
 | `agent1/` | Report only | Outline and unit cutting, merge, metadata, a full run with a fake model |
 | `finetune/` | Report only | Pipeline steps, evaluation harness, judge, test-set loader |
-| `frontend/` | No coverage gate | AppTest rendering, input/reset, evaluation states and progress handling |
+| `frontend/` | No coverage gate | Vitest unit tests of progress, outcome, step details, stream reading and the Recent list |
 | `e2e/` | No coverage gate | Browser user flows on the real frontend against a backend stub (section 3) |
 
 The 50% gate applies to the API and backend services. `agent1` is a library and
@@ -97,23 +98,24 @@ The components are `backend`, `paper_processor`, `runner`, `dataset_agent`, `age
 for c in backend paper_processor runner dataset_agent agent1 finetune; do
   (cd "$c" && uv sync --frozen --group dev && uv run pytest -q) || break
 done
-(cd frontend && uv sync --frozen && uv run python -m unittest discover -s tests -v)
+(cd frontend && npm ci && npm test)
 ```
 
-Frontend tests use `unittest` and AppTest, not the pytest loop above. They do not
+Frontend tests use Vitest on Node 22, not the pytest loop above. They do not
 start a real browser or call the live model.
 
 ### Browser end-to-end tests
 
 ```bash
-(cd frontend && uv sync --frozen)
+(cd frontend && npm ci)
 cd e2e && uv sync --frozen
 uv run playwright install chromium     # once; add --with-deps on a fresh Linux machine
 uv run pytest -v
 ```
 
-The tests start the backend stub (port 8765) and Streamlit from `frontend/`
-(port 8599) themselves and stop them at the end; nothing else needs to run.
+The tests build the frontend, then start the backend stub (port 8765) and the built
+site from `frontend/` with `vite preview` (port 8599, forwarding `/api/*` to the stub)
+themselves and stop them at the end; nothing else needs to run.
 Set `E2E_STUB_PORT` or `E2E_FRONTEND_PORT` if a port is taken, and
 `E2E_HEADED=1` to watch the browser. A screenshot of the final page of every
 test and both server logs are written to `e2e/artifacts/`; a failed test's
@@ -167,13 +169,13 @@ docker rm -f smoke
 | paper-processor | `docker build -f paper_processor/Dockerfile -t paper2baseline-paper-processor:ci .` | 8001 | `/health` |
 | runner | `docker build -t paper2baseline-runner:ci runner` | 8002 | `/health` |
 | dataset-agent | `docker build -t paper2baseline-dataset-agent:ci dataset_agent` | 8003 | `/health` |
-| frontend | `docker build -t paper2baseline-frontend:ci frontend` | 8501 | `/_stcore/health` |
+| frontend | `docker build -t paper2baseline-frontend:ci frontend` | 8501 | `/healthz` (start it with `-e BACKEND_URL=http://127.0.0.1:8000`: nginx needs a backend address it can resolve at startup) |
 
 The paper-processor image is built from the repository root because it also copies `agent1/`. The services do not need credentials to start, because model clients are created when a request arrives.
 
 ## 6. Continuous integration
 
-[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on every push to `milestone4` or `main`, on every pull request, and on demand from the Actions tab ("Run workflow"). A newer run on the same branch cancels the older one. The workflow needs no secrets and only has read access to the repository.
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on every push to `milestone4`, `milestone5` or `main`, on every pull request, and on demand from the Actions tab ("Run workflow"). A newer run on the same branch cancels the older one. The workflow needs no secrets and only has read access to the repository.
 
 ```text
 lint -> test (6 components) -> build and smoke test (5 images) -> CI result
@@ -185,7 +187,7 @@ lint -> test (6 components) -> build and smoke test (5 images) -> CI result
 |---|---|---|
 | Lint | `ruff check .` over the whole repository | A syntax error, undefined name, unused import or unused variable |
 | Test (per component) | `uv sync --frozen`, then pytest with coverage on Python 3.11 | A test fails, `uv.lock` does not match `pyproject.toml`, or coverage is below the gate |
-| Frontend rendering regressions | `uv sync --frozen`, then `unittest` with Streamlit AppTest | Rendering, state, reset or progress assertions fail |
+| Frontend unit tests and build | `npm ci`, `npm test` (Vitest), then `npm run build` | A logic assertion fails, `package-lock.json` does not match `package.json`, or the site does not build |
 | Browser end-to-end | Installs Chromium, starts the backend stub and the frontend, runs `e2e/` with Playwright | A user flow fails: wrong page content, request contract, download or error display |
 | Build and smoke test (per image) | Builds the Docker image, starts it, and checks its health endpoint for up to 60 seconds | The image does not build, the container stops, or the health endpoint does not answer |
 | CI result | One status that is green only when all jobs above succeeded | Any job failed or was skipped |

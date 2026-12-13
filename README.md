@@ -1,4 +1,10 @@
-# Paper2Baseline — Milestone 4
+# Paper2Baseline — Milestone 5
+
+> **Milestone 5 status: work in progress on `milestone5`.** Done: the React frontend
+> ([section 7](#7-frontend)) with its unit and browser tests in CI. Not in this branch
+> yet: the Kubernetes deployment and scaling evidence, deployment on merge to `main`,
+> the 70% coverage gate (the gate is still 50%), and the evaluation step, threshold and
+> automatic trigger of the ML pipeline. Sections 11 and 12 still describe Milestone 4.
 
 Paper2Baseline turns research PDFs and an experiment goal into a repository
 recommendation or a generated, reviewed codebase. Agent 4 prepares data, executes
@@ -9,17 +15,24 @@ reproduction of a paper's published results.
 [Design document](docs/ARCHITECTURE.md) · [Local validation](docs/LOCAL_COMPOSE_VALIDATION.md) ·
 [Test guide](docs/TESTING.md) · [GitHub Actions](https://github.com/YilinJiang7/ac215_Paper2Baseline/actions)
 
-## 1. What changed since Milestone 3
+## 1. What changed
 
-MS4 adds dataset preparation, code execution and evaluation with feedback-driven
-repair; a Run & evaluation tab, live progress and reset/error states; and CI with
-unit, integration, frontend, browser and container smoke checks.
+**Milestone 5 so far.** The Streamlit frontend is replaced by a React frontend served by
+nginx ([frontend/](frontend/README.md)). It is one screen that moves from the inputs to a
+live track of the pipeline steps to the outcome, with one primary output, the code
+download. Details of each step open on demand, and the last five finished baselines can
+be reopened from Recent. The backend services and their APIs are unchanged. CI runs the
+frontend's unit tests and build, and the browser tests drive the new interface.
+
+**Milestone 4** added dataset preparation, code execution and evaluation with
+feedback-driven repair; live progress and reset/error states in the frontend; and CI
+with unit, integration, frontend, browser and container smoke checks.
 
 ## 2. System overview
 
 | Compose service | Port inside Compose | Responsibility / source |
 |---|---:|---|
-| `frontend` | 8501 | Streamlit upload, progress, results and downloads; [frontend/](frontend/) |
+| `frontend` | 8501 | React site served by nginx: inputs, live step progress, result, step details and code download; forwards `/api/*` to the backend; [frontend/](frontend/) |
 | `agent-backend` | 8000 | Orchestration, Agent 2 matching, Agent 3 generation, Agent 4 evaluation; [backend/](backend/) |
 | `paper-processor` | 8001 | Agent 1 extracts reusable Paper Skills; [paper_processor/](paper_processor/) and [agent1/](agent1/) |
 | `dataset-agent` | 8003 | Prepare data and provenance; [dataset_agent/](dataset_agent/) |
@@ -80,7 +93,7 @@ dependency ordering wait for readiness.
 
 ```bash
 # Use your configured host ports if different from the defaults.
-curl --fail http://127.0.0.1:8501/_stcore/health
+curl --fail http://127.0.0.1:8501/healthz
 curl --fail http://127.0.0.1:8000/health
 curl --fail http://127.0.0.1:8001/health
 docker compose logs --tail=100
@@ -91,8 +104,7 @@ saved artifacts. Do not use `--volumes` unless you intend to delete that data.
 
 If `.env` or ADC is missing, complete the one-time setup. For permission errors,
 check the account's project/Vertex access and ADC quota project. For port conflicts,
-change the three host ports; open the matching Compose frontend, rather than an
-older standalone Streamlit instance. Removing the named volume deletes local artifacts.
+change the three host ports and open the matching Compose frontend. Removing the named volume deletes local artifacts.
 
 ## 5. Agent 3: executable output and revision
 
@@ -121,31 +133,49 @@ A successful exit and evaluation `ok` are separate signals. Synthetic data is
 
 ## 7. Frontend
 
-**Cloud frontend:** [Open Paper2Baseline](https://frontend-62fjn5gcrq-uc.a.run.app/).
-For local access, start Compose and use the frontend URL in [section 4](#4-setup-and-local-run).
+The frontend is a React site served by nginx. Source and its own guide:
+[frontend/](frontend/) and [frontend/README.md](frontend/README.md). To use it, start
+Compose and open the frontend URL from [section 4](#4-setup-and-local-run)
+(http://127.0.0.1:8501/ by default).
 
-1. Enter an experiment purpose, upload PDFs, then select **Generate baseline**.
-2. Follow real backend stage events and connection heartbeats. Progress counts
-   completed/skipped stages, not estimated time remaining.
-3. Inspect **Paper Skills**, **Relevance**, **Code & download**, and **Run & evaluation**.
-4. Download code, dataset cards, execution/evaluation records or the validation JSON.
-   **New experiment** clears the inputs and displayed results without deleting saved artifacts.
+1. Describe what you want to build, add one or more paper PDFs, then select **Build baseline**.
+2. Watch the steps finish live: Read paper, Check relevance, Find or write code,
+   Prepare data, Run in sandbox, Evaluate, plus Fix and re-run when a repair starts.
+   Steps follow real backend stage events, not estimated time. A finished step can be
+   opened while the run continues.
+3. When the run ends, the page states the outcome and offers **Download code**. Open any
+   step for its details: paper facts, relevance reasons, generated files and review,
+   dataset files and columns, run command and log excerpt, metrics, evaluator conclusion
+   and comparability with the paper.
+4. **Start a new baseline** clears the inputs. **Recent** reopens one of the last five
+   finished baselines; the list is stored in the browser only.
 
-Run & evaluation shows dataset files/columns, original and repaired attempts,
-metrics, evaluator conclusions and installation/runtime log excerpts (up to the
-last 4,000 bytes per stream). Missing evaluations and failed repairs are explicit.
-Repository recommendations are not executed. JSON-format retries and recovery
-are visible; interrupted streams are not automatically restarted.
+"Ready" is shown only when execution succeeded and the evaluation is `ok`. A suspicious
+result, a missing evaluation or a failed repair is shown as a warning or a failure.
+Repository recommendations are not executed. JSON-format retries appear in the live
+status; interrupted streams are not automatically restarted. The page offers the
+generated code as its one download; the JSON records (dataset card, execution,
+evaluation) remain in the pipeline response and on the shared volume.
 
-**Real local MS4 example:** an AdOGD experiment completed in **6 min 13 s**, with
-execution `succeeded`, evaluation `ok`, test accuracy **76.6%**, and synthetic data
-marked `not_comparable`. This run did not need execution-driven repair.
+| Inputs | Live steps | Outcome and step details |
+|---|---|---|
+| ![Goal and paper PDF entered, with the six steps previewed](docs/images/frontend-ms5-input.png) | ![Step track while the code is being reviewed](docs/images/frontend-ms5-running.png) | ![Finished baseline with the Evaluate step opened](docs/images/frontend-ms5-result.png) |
 
-![MS4 local frontend: execution, metrics and evaluation](docs/images/local-compose-result.jpg)
+These screenshots show the real interface in the browser-test setup: a stand-in backend
+replays the recorded AdOGD result described below. The metrics are the recorded ones;
+the elapsed time on the last screenshot (seconds) is not the time of a real run.
 
-[Validation procedure, baseline definitions and screenshots](docs/LOCAL_COMPOSE_VALIDATION.md) ·
-[Recorded experiment input](docs/validation/local-compose/experiment.json) ·
-[Saved execution/evaluation evidence](docs/validation/local-compose/result.json)
+**Real local runs.** An AdOGD experiment on the local five-service stack completed in
+**6 min 13 s**, with execution `succeeded`, evaluation `ok`, test accuracy **76.6%**, and
+synthetic data marked `not_comparable`; it did not need execution-driven repair
+([recorded input](docs/validation/local-compose/experiment.json),
+[saved execution and evaluation records](docs/validation/local-compose/result.json)).
+That run was made in Milestone 4, before the interface changed. On 2026-12-12 the same
+paper and goal were run through this frontend on the same stack: the steps updated live
+and the generated ZIP downloaded. No JSON record was saved for that second run.
+
+**Public deployment.** The Cloud Run deployment has not been updated to this interface
+yet, so no public link is given here. It will be added when the new frontend is deployed.
 
 ## 8. API
 
@@ -174,8 +204,8 @@ also lists Dataset Agent, Runner and Processor contracts.
 
 ## 9. Tests
 
-Install [uv](https://docs.astral.sh/uv/) for local test execution. CI uses Python
-3.11 and committed lockfiles. Automated suites fake external model/provider calls;
+Install [uv](https://docs.astral.sh/uv/) for local test execution; the frontend and
+browser tests also need Node 22. CI uses Python 3.11, Node 22 and committed lockfiles. Automated suites fake external model/provider calls;
 no cloud credentials are needed to run them.
 
 ```bash
@@ -183,9 +213,10 @@ no cloud credentials are needed to run them.
 for c in backend paper_processor runner dataset_agent agent1 finetune; do
   (cd "$c" && uv sync --frozen --group dev && uv run pytest -q) || break
 done
-(cd frontend && uv sync --frozen && uv run python -m unittest discover -s tests -v)
+(cd frontend && npm ci && npm test)
 
-# Browser tests: Chromium installation is a one-time step.
+# Browser tests: they use the frontend dependencies installed above.
+# Chromium installation is a one-time step.
 (cd e2e && uv sync --frozen && uv run playwright install chromium && uv run pytest -v)
 ```
 
@@ -195,9 +226,9 @@ coverage, browser setup, reports and troubleshooting.
 
 ## 10. Continuous integration
 
-[GitHub Actions](.github/workflows/ci.yml) runs on pushes to `milestone4` / `main`,
+[GitHub Actions](.github/workflows/ci.yml) runs on pushes to `milestone4` / `milestone5` / `main`,
 pull requests and manual dispatch. It runs Ruff lint, six pytest suites with
-coverage, frontend AppTest, Playwright browser flows, and builds/health-checks
+coverage, frontend unit tests and build, Playwright browser flows, and builds/health-checks
 all five images. Backend, processor, Dataset Agent and Runner each enforce
 **at least 50% line coverage**; Agent 1 and fine-tuning coverage are report-only.
 
