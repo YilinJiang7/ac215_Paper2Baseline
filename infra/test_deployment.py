@@ -155,7 +155,8 @@ class DeploymentContracts(unittest.TestCase):
             self.assertIn(expected, condition)
         self.assertNotIn("pull_request", condition)
         self.assertTrue(variables["GCP_WIF_PROVIDER"].startswith("projects/959795059814/"))
-        bad = copy.deepcopy(config()); bad["github_owner_id"] = "REPLACE"
+        bad = copy.deepcopy(config())
+        bad["github_owner_id"] = "REPLACE"
         with self.assertRaises(ValueError):
             github_oidc.identity_commands(bad)
 
