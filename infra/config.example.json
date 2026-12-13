@@ -1,0 +1,16 @@
+{
+  "project": "paper2baseline",
+  "zone": "us-central1-a",
+  "cluster": "paper2baseline-ms5",
+  "namespace": "paper2baseline",
+  "registry_location": "us-central1",
+  "registry_repository": "paper2baseline",
+  "image_tag": "REPLACE_WITH_COMMIT_SHA",
+  "node_machine_type": "e2-standard-4",
+  "node_boot_disk_gb": 30,
+  "data_disk_gb": 20,
+  "github_repository": "YilinJiang7/ac215_Paper2Baseline",
+  "github_repository_id": "1396323217",
+  "github_owner_id": "230962506",
+  "project_number": "959795059814"
+}

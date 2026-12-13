@@ -1,0 +1,18 @@
+{
+  "actions/checkout": {
+    "tag": "v7",
+    "sha": "3d3c42e5aac5ba805825da76410c181273ba90b1"
+  },
+  "google-github-actions/auth": {
+    "tag": "v3",
+    "sha": "7c6bc770dae815cd3e89ee6cdf493a5fab2cc093"
+  },
+  "google-github-actions/setup-gcloud": {
+    "tag": "v3",
+    "sha": "aa5489c8933f4cc7a4f7d45035b3b1440c9c10db"
+  },
+  "google-github-actions/get-gke-credentials": {
+    "tag": "v3",
+    "sha": "3da1e46a907576cefaa90c484278bb5b259dd395"
+  }
+}

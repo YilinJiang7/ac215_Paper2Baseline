@@ -1,0 +1,56 @@
+{
+  "context": "kind-p2b-ms5-check",
+  "service": "dataset-agent",
+  "original_replicas": 1,
+  "stages": [
+    {
+      "at": "2026-12-13T01:36:06.712960+00:00",
+      "command": "/private/tmp/p2b-ms5-tools/kubectl --context kind-p2b-ms5-check -n paper2baseline scale deployment/dataset-agent --replicas=1",
+      "desired": 1,
+      "ready": 1,
+      "pods": [
+        {
+          "name": "dataset-agent-cdfb4586c-mj5q6",
+          "node": "p2b-ms5-check-control-plane",
+          "phase": "Running"
+        }
+      ]
+    },
+    {
+      "at": "2026-12-13T01:36:12.434075+00:00",
+      "command": "/private/tmp/p2b-ms5-tools/kubectl --context kind-p2b-ms5-check -n paper2baseline scale deployment/dataset-agent --replicas=3",
+      "desired": 3,
+      "ready": 3,
+      "pods": [
+        {
+          "name": "dataset-agent-cdfb4586c-9zrqv",
+          "node": "p2b-ms5-check-control-plane",
+          "phase": "Running"
+        },
+        {
+          "name": "dataset-agent-cdfb4586c-mj5q6",
+          "node": "p2b-ms5-check-control-plane",
+          "phase": "Running"
+        },
+        {
+          "name": "dataset-agent-cdfb4586c-tf559",
+          "node": "p2b-ms5-check-control-plane",
+          "phase": "Running"
+        }
+      ]
+    },
+    {
+      "at": "2026-12-13T01:36:16.918724+00:00",
+      "command": "/private/tmp/p2b-ms5-tools/kubectl --context kind-p2b-ms5-check -n paper2baseline scale deployment/dataset-agent --replicas=1",
+      "desired": 1,
+      "ready": 1,
+      "pods": [
+        {
+          "name": "dataset-agent-cdfb4586c-mj5q6",
+          "node": "p2b-ms5-check-control-plane",
+          "phase": "Running"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+configmap/application-config serverside-applied
+deployment.apps/frontend serverside-applied
+service/frontend serverside-applied
+deployment.apps/agent-backend serverside-applied
+service/agent-backend serverside-applied
+deployment.apps/paper-processor serverside-applied
+service/paper-processor serverside-applied
+deployment.apps/dataset-agent serverside-applied
+service/dataset-agent serverside-applied
+deployment.apps/runner serverside-applied
+service/runner serverside-applied
+deployment "frontend" successfully rolled out
+deployment "agent-backend" successfully rolled out
+deployment "paper-processor" successfully rolled out
+deployment "dataset-agent" successfully rolled out
+deployment "runner" successfully rolled out

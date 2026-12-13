@@ -1,0 +1,136 @@
+"""Deployment contracts that protect shared data, identity boundaries and recovery."""
+import copy
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import yaml
+
+import github_oidc
+import ms5
+from build_images import commands
+
+
+def config():
+    c = json.loads((Path(__file__).parent / "config.example.json").read_text())
+    c.update(image_tag="a1b2c3d", project_number="959795059814",
+             github_repository_id="1396323217", github_owner_id="230962506")
+    return c
+
+
+class DeploymentContracts(unittest.TestCase):
+    def test_rwo_data_services_share_one_node_and_claim(self):
+        resources = ms5.manifests(config())
+        pods = [r["spec"]["template"]["spec"] for r in resources
+                if r["kind"] == "Deployment" and r["metadata"]["name"] in ms5.DATA_SERVICES]
+        self.assertEqual(len(pods), 4)
+        for pod in pods:
+            self.assertEqual(pod["nodeSelector"], {ms5.DATA_LABEL: "true"})
+            self.assertEqual(pod["volumes"][0]["persistentVolumeClaim"]["claimName"], "shared-data")
+        pvc = next(r for r in resources if r["kind"] == "PersistentVolumeClaim")
+        self.assertEqual(pvc["spec"]["accessModes"], ["ReadWriteOnce"])
+        self.assertNotIn("approved-model", [r["metadata"]["name"] for r in resources])
+
+    def test_only_frontend_is_public(self):
+        public = [r["metadata"]["name"] for r in ms5.manifests(config())
+                  if r["kind"] == "Service" and r["spec"]["type"] == "LoadBalancer"]
+        self.assertEqual(public, ["frontend"])
+
+    def test_runner_has_no_model_identity_or_secret(self):
+        pod = ms5.deployment("runner", config())["spec"]["template"]["spec"]
+        self.assertEqual(pod["serviceAccountName"], "runner")
+        self.assertFalse(pod["automountServiceAccountToken"])
+        container = pod["containers"][0]
+        self.assertNotIn("envFrom", container)
+        self.assertFalse(any("GOOGLE" in e["name"] for e in container["env"]))
+        self.assertFalse(container["securityContext"]["allowPrivilegeEscalation"])
+
+    def test_paper_processor_build_context_includes_agent1(self):
+        cmd = list(commands(config()))[2]
+        self.assertEqual(cmd[-1], str(ms5.ROOT))
+        self.assertIn("linux/amd64", cmd)
+        self.assertIn("--push", cmd)
+
+    def test_reject_wrong_context_before_any_mutation(self):
+        with patch.object(ms5, "run") as execute:
+            with self.assertRaises(ValueError):
+                ms5.deploy(config(), "gke_other_project", False)
+            execute.assert_not_called()
+
+    def test_reject_multiple_data_nodes(self):
+        nodes = {"items": [{"metadata": {"name": name, "labels": {ms5.DATA_LABEL: "true"}}}
+                           for name in ("node-a", "node-b")]}
+        with patch.object(ms5, "kjson", return_value=nodes), patch.object(ms5, "run") as execute:
+            with self.assertRaises(RuntimeError):
+                ms5.node_for_data("kind-p2b-ms5-check")
+            execute.assert_not_called()
+
+    def test_ci_rollout_does_not_require_node_iam_or_model_mutation(self):
+        calls = []
+        def fake(command, **kw):
+            calls.append((command, kw))
+            return subprocess.CompletedProcess(command, 0, "", "")
+        with patch.object(ms5, "run", side_effect=fake), patch.object(ms5, "node_for_data") as nodes:
+            ms5.deploy(config(), "gke_paper2baseline_us-central1-a_paper2baseline-ms5", app_only=True)
+            nodes.assert_not_called()
+        resources = list(yaml.safe_load_all(calls[0][1]["input_text"]))
+        self.assertEqual({r["kind"] for r in resources}, {"Deployment", "Service", "ConfigMap"})
+        self.assertNotIn("approved-model", [r["metadata"]["name"] for r in resources])
+        self.assertEqual(len(calls), 6)  # one apply and five completed rollout checks
+
+    def test_existing_approved_model_is_preserved(self):
+        calls = []
+        def fake(command, **kw):
+            calls.append(command)
+            return subprocess.CompletedProcess(command, 0, "configmap/approved-model" if "get" in command else "", "")
+        with patch.object(ms5, "run", side_effect=fake), patch.object(ms5, "node_for_data"):
+            ms5.deploy(config(), "kind-p2b-ms5-check", local=True)
+        self.assertFalse(any("create" in c and "approved-model" in c for c in calls))
+
+    def test_failed_scaling_restores_original_replica_count(self):
+        calls = []
+        def fail(command, **kw):
+            calls.append(command)
+            if "rollout" in command:
+                raise RuntimeError("simulated rollout failure")
+            return subprocess.CompletedProcess(command, 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(ms5, "kjson", return_value={"spec": {"replicas": 1}}), patch.object(ms5, "run", side_effect=fail):
+                with self.assertRaises(RuntimeError):
+                    ms5.scale(config(), "kind-p2b-ms5-check", Path(tmp))
+            self.assertIn("--replicas=1", calls[-1])
+            self.assertTrue((Path(tmp) / "scaling.json").exists())
+
+    def test_private_url_cannot_be_a_showcase_qr(self):
+        for url in ("http://localhost", "http://127.0.0.2", "http://192.168.1.4", "http://user:pass@example.com"):
+            with self.subTest(url=url), patch("urllib.request.urlopen") as http:
+                with self.assertRaises(ValueError):
+                    ms5.qr(url, Path("unused.png"))
+                http.assert_not_called()
+
+    def test_oidc_uses_numeric_owner_repo_and_trusted_refs(self):
+        cmds, variables = github_oidc.identity_commands(config())
+        provider = next(c for c in cmds if "create-oidc" in c)
+        condition = next(x for x in provider if x.startswith("--attribute-condition="))
+        for expected in ("repository_id == '1396323217'", "repository_owner_id == '230962506'",
+                         "refs/heads/main", "refs/heads/milestone5"):
+            self.assertIn(expected, condition)
+        self.assertNotIn("pull_request", condition)
+        self.assertTrue(variables["GCP_WIF_PROVIDER"].startswith("projects/959795059814/"))
+        bad = copy.deepcopy(config()); bad["github_owner_id"] = "REPLACE"
+        with self.assertRaises(ValueError):
+            github_oidc.identity_commands(bad)
+
+    def test_ci_role_has_no_cluster_or_secret_access(self):
+        role, binding = github_oidc.rbac(config())
+        self.assertEqual(role["kind"], "Role")
+        for rule in role["rules"]:
+            self.assertTrue(set(rule["resources"]).isdisjoint({"secrets", "nodes", "roles", "rolebindings", "persistentvolumeclaims"}))
+        self.assertEqual(binding["metadata"]["namespace"], config()["namespace"])
+
+
+if __name__ == "__main__":
+    unittest.main()

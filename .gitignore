@@ -12,3 +12,7 @@ junit.xml
 
 # Browser end-to-end test screenshots and server logs
 e2e/artifacts/
+
+# Short-lived GitHub Actions auth and kubeconfig files
+gha-creds-*.json
+gha-kubeconfig-*
