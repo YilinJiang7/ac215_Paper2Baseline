@@ -45,6 +45,7 @@ export function initialProgress() {
   return {
     states: { read: 'pending', relevance: 'pending', code: 'pending', data: 'pending', run: 'pending', evaluate: 'pending', fix: 'pending' },
     hasFix: false, current: null, live: '',
+    log: {}, // step id -> { messages: [...], start, end }: what the backend said about that step
   };
 }
 
@@ -52,19 +53,33 @@ export function visibleSteps(hasFix) {
   return hasFix ? [...STEPS, FIX_STEP] : STEPS;
 }
 
+function record(next, step, message, now, closes = false) {
+  const before = next.log[step];
+  const entry = before ? { ...before, messages: [...before.messages] } : { messages: [], start: now, end: null };
+  if (message && entry.messages[entry.messages.length - 1] !== message) entry.messages.push(message);
+  if (closes && entry.end === null) entry.end = now;
+  next.log = { ...next.log, [step]: entry };
+}
+
 /** Apply one event from POST /pipeline/stream. Returns a new progress object. */
-export function applyEvent(progress, event) {
+export function applyEvent(progress, event, now = Date.now()) {
   if (!event || event.type !== 'progress') return progress;
   const { stage, state, message = '' } = event;
   const next = { ...progress, states: { ...progress.states } };
 
   if (stage === 'validation') {
     if (state === 'skipped') {
-      for (const id of ['data', 'run', 'evaluate']) if (next.states[id] === 'pending') next.states[id] = 'skipped';
+      for (const id of ['data', 'run', 'evaluate']) {
+        if (next.states[id] === 'pending') { next.states[id] = 'skipped'; record(next, id, message, now, true); }
+      }
     } else if (state === 'running') next.live = message;
     return next;
   }
-  if (stage === 'model_response') { next.live = message; return next; }
+  if (stage === 'model_response') {
+    next.live = message;
+    if (next.current) record(next, next.current, message, now);
+    return next;
+  }
 
   const step = STAGE_TO_STEP[stage];
   if (!step) return progress;
@@ -72,21 +87,46 @@ export function applyEvent(progress, event) {
 
   if (state === 'running') {
     // A later step started, so anything still marked running before it has finished.
-    for (const id of ORDER.slice(0, ORDER.indexOf(step))) if (next.states[id] === 'running') next.states[id] = 'done';
+    for (const id of ORDER.slice(0, ORDER.indexOf(step))) {
+      if (next.states[id] === 'running') { next.states[id] = 'done'; record(next, id, '', now, true); }
+    }
     next.states[step] = 'running';
     next.current = step;
     next.live = message;
+    record(next, step, message, now);
   } else if (state === 'done') {
-    if (CLOSING_STAGES.has(stage)) next.states[step] = 'done';
+    const closes = CLOSING_STAGES.has(stage);
+    if (closes) next.states[step] = 'done';
     else next.live = message;
+    record(next, step, message, now, closes);
   } else if (state === 'skipped') {
     next.states[step] = 'skipped';
+    record(next, step, message, now, true);
   } else if (state === 'error') {
     next.states[step] = 'error';
     next.current = step;
     next.live = message;
+    record(next, step, message, now, true);
   }
   return next;
+}
+
+/**
+ * What a step's panel shows before the final result exists (while the run is
+ * still going, or after it stopped): the backend's own messages for that step.
+ */
+export function liveDetails(stepId, progress, { stopped = false } = {}) {
+  const entry = progress.log?.[stepId];
+  const state = progress.states[stepId];
+  const took = entry && entry.end !== null ? duration(entry.end - entry.start) : '';
+  const summary = state === 'skipped' ? 'This step was skipped.'
+    : state === 'error' ? 'This step stopped with an error.'
+    : took ? `Finished in ${took}.` : 'Finished.';
+  return {
+    summary,
+    rows: keep([row('What happened', entry?.messages || [])]),
+    note: stopped ? '' : 'The full details appear here when the run finishes.',
+  };
 }
 
 /** The run failed or the connection dropped: mark the step that was in flight. */
@@ -215,7 +255,6 @@ export function summarize(result) {
 // ---------- details for each step ----------
 
 const titleCase = (text) => String(text || '').replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
-const clip = (text, max = 360) => { const s = String(text || '').trim(); return s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s; };
 const row = (k, v) => ({ k, v });
 const keep = (rows) => rows.filter((r) => (Array.isArray(r.v) ? r.v.length : r.v !== undefined && r.v !== null && r.v !== ''));
 
@@ -315,8 +354,7 @@ export function stepDetails(stepId, result) {
         row('File', p.title ? p.source_filename : ''),
         row('Pages', p.page_count),
         row('Methods', (p.method_names || []).slice(0, 6).join(', ')),
-        row('Summary', clip(p.description || p.overall_summary)),
-      ]) };
+      ]), note: p.description || p.overall_summary || '' };
     }
     return { summary: `Read ${papers.length} papers.`,
       rows: papers.map((p, i) => row(`Paper ${i + 1}`, p.title || p.source_filename || p.paper_id)) };
@@ -331,15 +369,14 @@ export function stepDetails(stepId, result) {
         : 'This paper does not match your goal.';
       return { summary, rows: keep([
         row('Decision', titleCase(m.decision)),
-        row('Why', clip(m.reason, 420)),
-        row('Useful parts', (m.useful_aspects || []).slice(0, 4)),
-        row('Gaps', (m.mismatches_or_gaps || []).slice(0, 4)),
+        row('Useful parts', m.useful_aspects || []),
+        row('Gaps', m.mismatches_or_gaps || []),
         row('Sections used', (m.selected_resources || []).map(titleCase).join(', ')),
-      ]) };
+      ]), note: m.reason || '' }; // long prose goes in the wide left column, in full
     }
     const selected = (result.selected_paper_ids || []).length;
     return { summary: `${selected} of ${matches.length} papers match your goal.`,
-      rows: matches.map((m) => row(m.title || m.paper_id, `${titleCase(m.decision)}. ${clip(m.reason, 200)}`)) };
+      rows: matches.map((m) => row(m.title || m.paper_id, `${titleCase(m.decision)}. ${m.reason || ''}`.trim())) };
   }
 
   if (stepId === 'code') {
@@ -358,12 +395,12 @@ export function stepDetails(stepId, result) {
     const reviewText = review.status || review.rounds
       ? `${rounds} review round${rounds === 1 ? '' : 's'}.` + (found !== null ? ` ${found} issue${found === 1 ? '' : 's'} found, ${open} left open.` : open ? ` ${open} issue${open === 1 ? '' : 's'} left open.` : '')
       : '';
-    return { summary: clip(generated.summary, 300) || 'Wrote new code and reviewed it before running.', rows: keep([
+    return { summary: generated.summary || 'Wrote new code and reviewed it before running.', rows: keep([
       row('Existing code', code.repository_search ? 'Searched GitHub first. No suitable repository was found.' : ''),
       row('Files', (generated.files || []).join(', ')),
       row('Review', reviewText),
-      row('Fixed in review', (review.changes || []).slice(0, 3).map((c) => clip(c, 260))),
-      row('Still open', (review.unresolved || []).slice(0, 3).map((c) => clip(c, 260))),
+      row('Fixed in review', review.changes || []),
+      row('Still open', review.unresolved || []),
       row('Needs', (generated.artifact?.dependencies || []).join(', ')),
     ]) };
   }
@@ -385,7 +422,7 @@ export function stepDetails(stepId, result) {
       row('Source', card.repo_id || ''),
       row('Files', files.map((f) => `${f.path}${typeof f.rows === 'number' ? `, ${f.rows} rows` : ''}`)),
       row('Columns', (files[0]?.columns || []).join(', ')),
-      row('Why this data', clip((card.notes || [])[0], 260)),
+      row('Why this data', (card.notes || [])[0]),
     ]), note: DATA_STEP_NOTE[card.mode] || '' };
   }
 

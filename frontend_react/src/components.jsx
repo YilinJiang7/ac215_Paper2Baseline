@@ -136,7 +136,7 @@ export function DetailPanel({ step, index, count, detail, onClose }) {
   );
 }
 
-export function AboutDialog({ onClose }) {
+function Dialog({ title, onClose, children }) {
   useEffect(() => {
     const onKey = (event) => { if (event.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
@@ -146,13 +146,36 @@ export function AboutDialog({ onClose }) {
   return (
     <div className="overlay">
       <button type="button" className="scrim" aria-label="Close" onClick={onClose} />
-      <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="about-title">
+      <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
         <div className="dialog-head">
-          <h2 id="about-title">How Paper2Baseline works</h2>
+          <h2 id="dialog-title">{title}</h2>
           <button type="button" className="icon-button" aria-label="Close" onClick={onClose} autoFocus>
             <Icon d={PATHS.close} size={18} width={2.4} />
           </button>
         </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** The goal and papers of the current run, so they can be checked at any time. */
+export function GoalDialog({ goal, fileNames, onClose }) {
+  return (
+    <Dialog title="Your goal" onClose={onClose}>
+      <p className="goal-text">{goal}</p>
+      <ul className="chips" aria-label="Papers">
+        {fileNames.map((name) => (
+          <li key={name} className="chip is-static"><Icon d={PATHS.file} size={20} /><span>{name}</span></li>
+        ))}
+      </ul>
+    </Dialog>
+  );
+}
+
+export function AboutDialog({ onClose }) {
+  return (
+    <Dialog title="How Paper2Baseline works" onClose={onClose}>
         <p className="dialog-lead">Most paper code does not run on the first try. Paper2Baseline hands you a baseline that already has.</p>
         <ol className="about-steps">
           {STEPS.map((step) => (
@@ -163,7 +186,6 @@ export function AboutDialog({ onClose }) {
           ))}
         </ol>
         <p className="dialog-foot">A full run takes about 6 minutes. {FIX_STEP.name} appears only when the first result does not pass.</p>
-      </div>
-    </div>
+    </Dialog>
   );
 }

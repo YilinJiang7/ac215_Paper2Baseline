@@ -70,4 +70,6 @@ To try the screens without real models, point it at the stub in `../e2e/stub_bac
   steps are marked as skipped.
 - A started run is never retried automatically, so a second experiment cannot start by
   accident. After an error the goal and papers are kept for a manual retry.
-- Step details can be opened after a run ends, because they are read from the final result.
+- A finished step can be opened while the run is still going: it shows the backend's own
+  progress messages for that step. The full details replace them when the run ends,
+  because they are read from the final result.

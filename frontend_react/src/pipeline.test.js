@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyEvent, clock, duration, initialProgress, isValidResult, markFailed,
+  applyEvent, clock, duration, initialProgress, isValidResult, liveDetails, markFailed,
   statesFromResult, stepDetails, summarize,
 } from './pipeline.js';
 
@@ -93,6 +93,51 @@ describe('progress events', () => {
     const validationError = markFailed(play([progress('dataset', 'error', 'Validation stopped at dataset: boom')]));
     expect(validationError.states.data).toBe('error');
     expect(validationError.states.read).toBe('pending');
+  });
+});
+
+describe('details while the run is still going', () => {
+  const at = (events) => events.reduce((state, [event, time]) => applyEvent(state, event, time), initialProgress());
+
+  it('shows what the backend said about a finished step and how long it took', () => {
+    const state = at([
+      [progress('papers', 'running', 'Reading paper 1/1: a.pdf'), 1000], [progress('papers', 'done', 'Processed 1 paper(s)'), 22000],
+      [progress('matching', 'running', 'Matching methods to your experiment'), 22000],
+    ]);
+    expect(liveDetails('read', state)).toEqual({
+      summary: 'Finished in 21 s.',
+      rows: [{ k: 'What happened', v: ['Reading paper 1/1: a.pdf', 'Processed 1 paper(s)'] }],
+      note: 'The full details appear here when the run finishes.',
+    });
+  });
+
+  it('keeps writer, reviewer and model retry messages under the code step', () => {
+    const state = at([
+      [progress('code', 'running', 'Finding or generating a reviewed implementation'), 0],
+      [progress('writer', 'running', 'Generating the initial codebase'), 10], [progress('writer', 'done', 'Initial code drafted'), 20],
+      [progress('model_response', 'running', 'Model response format was invalid; retrying (2/3)'), 30],
+      [progress('reviewer', 'running', 'Reviewing code (round 1)'), 40], [progress('code', 'done', 'Code selection or generation completed'), 90000],
+    ]);
+    const detail = liveDetails('code', state);
+    expect(detail.summary).toBe('Finished in 1 min 30 s.');
+    expect(detail.rows[0].v).toHaveLength(6);
+    expect(detail.rows[0].v).toContain('Model response format was invalid; retrying (2/3)');
+  });
+
+  it('explains skipped and failed steps, without promising more after a stopped run', () => {
+    const skipped = at([[progress('validation', 'skipped', 'Repository recommendation only'), 5]]);
+    expect(liveDetails('run', skipped)).toMatchObject({ summary: 'This step was skipped.', rows: [{ k: 'What happened', v: ['Repository recommendation only'] }] });
+    const failed = markFailed(at([[progress('papers', 'running', 'Reading paper 1/1: a.pdf'), 0]]));
+    expect(liveDetails('read', failed, { stopped: true })).toMatchObject({ summary: 'This step stopped with an error.', note: '' });
+  });
+});
+
+describe('long text', () => {
+  it('is shown in full, never cut with an ellipsis', () => {
+    const reason = 'Because '.repeat(120).trim();
+    const result = { papers: [{ paper_id: 'p1', title: 'T', description: reason }], purpose_matches: [{ paper_id: 'p1', decision: 'relevant', reason }], selected_paper_ids: ['p1'], code_result: null };
+    expect(stepDetails('relevance', result).note).toBe(reason);
+    expect(stepDetails('read', result).note).toBe(reason);
   });
 });
 

@@ -1,14 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PipelineError, downloadUrl, streamPipeline } from './api.js';
-import { AboutDialog, DetailPanel, Icon, Logo, PATHS, Track } from './components.jsx';
+import { AboutDialog, DetailPanel, GoalDialog, Icon, Logo, PATHS, Track } from './components.jsx';
 import {
-  STEPS, applyEvent, clock, duration, initialProgress, isValidResult, markFailed,
+  STEPS, applyEvent, clock, duration, initialProgress, isValidResult, liveDetails, markFailed,
   statesFromResult, stepDetails, summarize, visibleSteps,
 } from './pipeline.js';
-
-const EXAMPLE_GOAL =
-  'Implement the main method of this paper in NumPy and compare it with a simple baseline on a small dataset. ' +
-  'Read train.csv and test.csv with numeric feature columns and a label column, run on CPU, and write the computed metrics to metrics.json.';
 
 const isPdf = (file) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
 const fileKey = (file) => `${file.name}:${file.size}`;
@@ -25,6 +21,7 @@ export default function App() {
   const [error, setError] = useState('');
   const [openId, setOpenId] = useState(null);
   const [about, setAbout] = useState(false);
+  const [goalOpen, setGoalOpen] = useState(false);
   const [startedAt, setStartedAt] = useState(0);
   const [now, setNow] = useState(0);
   const [totalMs, setTotalMs] = useState(0);
@@ -90,7 +87,10 @@ export default function App() {
   const steps = visibleSteps(screen === 'done' && final ? final.hasFix : progress.hasFix);
   const currentStep = steps.find((step) => step.id === progress.current) || STEPS[0];
   const openIndex = steps.findIndex((step) => step.id === openId);
-  const detail = openIndex >= 0 ? stepDetails(openId, result) : null;
+  // After a run the panel reads the final result; before that it shows the backend's messages so far.
+  const detail = openIndex < 0 ? null
+    : screen === 'done' ? stepDetails(openId, result)
+    : liveDetails(openId, progress, { stopped: screen === 'error' });
   const paperLabel = files.length === 1 ? files[0].name : `${files.length} papers`;
 
   return (
@@ -137,7 +137,6 @@ export default function App() {
                       <Icon d={PATHS.plus} size={20} />
                       {files.length ? 'Add another PDF' : 'Add paper PDF'}
                     </button>
-                    <button type="button" className="btn ghost" onClick={() => setGoal(EXAMPLE_GOAL)}>Use an example goal</button>
                   </div>
                   <button type="submit" className="btn primary" disabled={!ready}>Build baseline</button>
                 </div>
@@ -153,6 +152,7 @@ export default function App() {
               <div className="meta">
                 <span className="clock" aria-label="Elapsed time">{clock(now - startedAt)} elapsed</span>
                 <span>{paperLabel}</span>
+                <button type="button" className="btn pill small" onClick={() => setGoalOpen(true)}>View your goal</button>
               </div>
             </section>
           )}
@@ -209,7 +209,7 @@ export default function App() {
           )}
 
           <Track steps={steps} states={screen === 'input' ? {} : states} openId={openId}
-            onOpen={setOpenId} canOpen={screen === 'done'} />
+            onOpen={setOpenId} canOpen={screen !== 'input'} />
 
           {running && (
             <section className="live" aria-live="polite">
@@ -225,12 +225,13 @@ export default function App() {
             <DetailPanel step={steps[openIndex]} index={openIndex} count={steps.length} detail={detail} onClose={() => setOpenId(null)} />
           )}
 
-          {running && <p className="hint">Keep this tab open. Each step lights up as the server finishes it.</p>}
+          {running && !detail && <p className="hint">Keep this tab open. Click a finished step to see what it did.</p>}
           {screen === 'done' && !detail && <p className="hint">Click any step to see what happened.</p>}
         </div>
       </main>
 
       {about && <AboutDialog onClose={() => setAbout(false)} />}
+      {goalOpen && <GoalDialog goal={goal.trim()} fileNames={files.map((file) => file.name)} onClose={() => setGoalOpen(false)} />}
     </div>
   );
 }
