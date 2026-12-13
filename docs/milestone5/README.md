@@ -6,6 +6,8 @@ Verified December 12, 2026 (Eastern time). **The application is deployed on GKE:
 
 Project `paper2baseline`, cluster `paper2baseline-ms5`, zone `us-central1-a`, namespace `paper2baseline`. One `e2-standard-4` worker runs the five services. Four data services share a 20 GiB persistent disk on the same labelled node. The React/nginx frontend is public; the other services are ClusterIP. GKE uses Linux AMD64 images built from the integrated React application. Exact application commit, image digests and cluster configuration are recorded in the JSON evidence below.
 
+The updated team plan requires `/data` to use the existing `gs://paper2baseline-data-2026` bucket. The deployment described here uses a disk PVC instead; bucket mounting is still pending. The shared-filesystem result below verifies the PVC, not connectivity to the bucket or its existing artifacts.
+
 This is a single-node deployment with pod replica scaling within that node's capacity. It does not claim node scaling, high availability, throughput improvement, or complete reproduction of a paper's results. The first local kind rehearsal remains separately labelled as local evidence.
 
 ## Actual GKE results
@@ -53,7 +55,8 @@ Recovery records: [initial runtime failure](gke-model-access-before-recovery.jso
 ## Handoff
 
 - **Tong:** insert [the inactive deployment job fragment](../../infra/deploy-job.yml.example) after the actual unit/integration/ML-gate jobs. The identity and variables are ready. A real GitHub OIDC token exchange and automatic deployment still need verification when that workflow is integrated. The actual GKE permission test used Kubernetes impersonation, not a GitHub-issued OIDC token.
-- **Hezi / Ylesia:** retain model-quality metrics, thresholds and retraining/promotion responsibilities. The serving recovery uses the original evaluated weights. New model promotion should update `approved-model` and restart `paper-processor` after the ML gate passes.
+- **Ylesia:** integrate retraining triggers, new data, evaluation/threshold checks and candidate-model output; implement the application's current-model lookup after agreeing on `current.json` with Hezi. GitHub/cloud identity setup is available for workflow integration.
+- **Hezi:** implement shadow testing and model upgrades, confirm quality thresholds, and consolidate the README with the deployment/frontend sections. Agree on the `current.json` location/schema and promotion behavior with Ylesia. The deployed application currently reads `approved-model`, not `current.json`; promotion/runtime integration is pending. The serving recovery reused the original evaluated weights.
 - **Yilin:** the deployed build includes the React frontend from `milestone5`; retain `BACKEND_URL=http://agent-backend:8000`, port 8501 and `/healthz` in future image updates.
 - **Showcase:** use the live URL/QR, record the real interface workflow, and use the GKE scaling logs as cloud evidence. The public service address can change if the Service is recreated; regenerate the QR then.
 

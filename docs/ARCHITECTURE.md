@@ -321,7 +321,7 @@ Vertex AI or Secret Manager access. No credentials are baked into images or
 written into generated bundles.
 
 One-time local Google sign-in is a prerequisite. Console browser login alone does
-not create laptop ADC. Follow [README setup](../README.md#4-setup-and-local-run)
+not create laptop ADC. Follow [local setup](LOCAL_SETUP.md)
 for initialization, URLs and troubleshooting. Named-volume artifacts survive
 normal `docker compose down`; removing the volume would remove local artifacts.
 

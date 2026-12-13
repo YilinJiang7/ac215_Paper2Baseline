@@ -23,6 +23,8 @@ flowchart LR
 
 All four data services use one ReadWriteOnce PVC **on the same labelled node**. This preserves the application's existing file-based handoffs. ReadWriteOnce supports several pods on one node; it does not support concurrent writers on different nodes. `dataset-agent` can be scaled within this node's capacity. This is a single-node course deployment, with downtime during node maintenance; it does not demonstrate high availability or distributed storage. A production multi-node deployment needs RWX storage or changes to the application's storage API.
 
+**Pending team requirement:** `/data` should remain mounted to the existing `gs://paper2baseline-data-2026` bucket. The current PVC is a persistent disk, not that bucket; bucket mounting and compatibility with existing artifacts still need implementation and verification. The saved PVC checks do not establish completion of this requirement.
+
 Frontend sessions, backend in-memory tasks, and runner executions are stateful. Only the dataset service is used for the replica demo. Do not change the node-pool size or label a second data node. The cluster is configured to retain the node label on replacement and upgrade without surge nodes.
 
 Only the React/nginx service is exposed publicly. Backend services are ClusterIP. Model access uses a dedicated Workload Identity service account. The runner has a separate Kubernetes identity, no model environment/secret, and executes generated programs as the existing `sandbox` user. The synthetic acceptance test checks the non-root UID. This does not establish a complete security boundary for hostile generated code.

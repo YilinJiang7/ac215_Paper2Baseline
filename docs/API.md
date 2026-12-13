@@ -2,7 +2,7 @@
 
 Requests, response fields, error codes and the MS4 result screenshot.
 Commands below run from the repository root with the configured local ports.
-See [setup](../README.md#4-setup-and-local-run) and [architecture](ARCHITECTURE.md).
+See [setup](LOCAL_SETUP.md) and [architecture](ARCHITECTURE.md).
 
 ## API
 

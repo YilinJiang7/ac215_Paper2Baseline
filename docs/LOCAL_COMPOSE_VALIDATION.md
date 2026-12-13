@@ -17,7 +17,7 @@ After one-time ADC authorization and creating the ignored `.env` file:
 docker compose up --build -d --wait
 ```
 
-The default host ports are documented in the README. For this validation, `.env`
+The default host ports are documented in the [local setup guide](LOCAL_SETUP.md). For this validation, `.env`
 sets the following ports to preserve other applications already using port 8000
 and the previous standalone Streamlit server:
 
