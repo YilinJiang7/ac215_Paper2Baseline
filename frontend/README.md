@@ -1,11 +1,10 @@
 # Paper2Baseline frontend (React)
 
-The new web interface: upload a paper PDF, describe what you want to build, watch the
+The web interface: upload a paper PDF, describe what you want to build, watch the
 pipeline steps finish live, and download code that has already been run and checked.
 
-It replaces the Streamlit app in `../frontend/`, which stays in place until this one
-has passed a real end-to-end run. No backend, processor, dataset-agent or runner code
-changes: this app uses the existing backend routes.
+It replaced the Milestone 4 Streamlit app. No backend, processor, dataset-agent or
+runner code changed: this app uses the existing backend routes.
 
 | Route (through `/api`) | Used for |
 |---|---|
@@ -16,8 +15,7 @@ changes: this app uses the existing backend routes.
 ## How the browser reaches the backend
 
 The browser only talks to this container. nginx serves the built site and forwards
-`/api/*` to `BACKEND_URL` (see `nginx.conf.template`). The backend needs no CORS setup
-and stays unreachable from outside, exactly as with the Streamlit frontend.
+`/api/*` to `BACKEND_URL` (see `nginx.conf.template`). The backend needs no CORS setup.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -32,15 +30,14 @@ From the repository root:
 docker compose up --build -d --wait
 ```
 
-Open http://127.0.0.1:8601/ (change the port with `P2B_FRONTEND_REACT_PORT` in `.env`).
-The old Streamlit frontend is still at http://127.0.0.1:8501/.
+Open http://127.0.0.1:8501/ (change the port with `P2B_FRONTEND_PORT` in `.env`).
 
 ## Develop without Docker
 
 Needs Node 20 or newer.
 
 ```bash
-cd frontend_react
+cd frontend
 npm ci
 BACKEND_URL=http://127.0.0.1:8000 npm run dev   # http://127.0.0.1:5173/
 npm test                                        # unit tests
@@ -49,6 +46,8 @@ npm run build                                   # production build in dist/
 
 `npm run dev` forwards `/api/*` to `BACKEND_URL`, the same job nginx does in Docker.
 To try the screens without real models, point it at the stub in `../e2e/stub_backend.py`.
+The browser end-to-end tests in `../e2e/` drive the production build against that stub;
+see [docs/TESTING.md](../docs/TESTING.md).
 
 ## Code map
 

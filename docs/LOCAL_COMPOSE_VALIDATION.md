@@ -1,5 +1,9 @@
 # Local Compose validation — Milestone 4
 
+> This is the Milestone 4 record. It was made with the Streamlit frontend, which
+> Milestone 5 replaced with the React frontend in `frontend/`. The backend services,
+> their APIs and the saved JSON evidence are unchanged.
+
 This record distinguishes the local application stack from the earlier Cloud Run
 experiments. All five application services run in Docker Desktop on this laptop;
 model inference still uses the project's configured Vertex AI models, including

@@ -208,9 +208,9 @@ export default function App() {
                   </a>
                 )}
                 {summary.kind === 'no_match' && (
-                  <button type="button" className="btn primary big" onClick={backToInputs}>Change your goal</button>
+                  <button type="button" className="btn primary big" onClick={() => { setGoal(run.goal); backToInputs(); }}>Change your goal</button>
                 )}
-                <button type="button" className="btn outline big" onClick={fromRecent ? backToInputs : reset}>Start a new baseline</button>
+                <button type="button" className="btn outline big" onClick={reset}>Start a new baseline</button>
               </div>
               {summary.note && <p className="note">{summary.note}</p>}
             </section>

@@ -15,11 +15,14 @@ MS4 adds dataset preparation, code execution and evaluation with feedback-driven
 repair; a Run & evaluation tab, live progress and reset/error states; and CI with
 unit, integration, frontend, browser and container smoke checks.
 
+Milestone 5 replaces the Streamlit frontend with a React frontend served by nginx
+([frontend/](frontend/README.md)). The backend services and their APIs are unchanged.
+
 ## 2. System overview
 
 | Compose service | Port inside Compose | Responsibility / source |
 |---|---:|---|
-| `frontend` | 8501 | Streamlit upload, progress, results and downloads; [frontend/](frontend/) |
+| `frontend` | 8501 | React site served by nginx: inputs, live step progress, result, step details and code download; forwards `/api/*` to the backend; [frontend/](frontend/) |
 | `agent-backend` | 8000 | Orchestration, Agent 2 matching, Agent 3 generation, Agent 4 evaluation; [backend/](backend/) |
 | `paper-processor` | 8001 | Agent 1 extracts reusable Paper Skills; [paper_processor/](paper_processor/) and [agent1/](agent1/) |
 | `dataset-agent` | 8003 | Prepare data and provenance; [dataset_agent/](dataset_agent/) |
@@ -80,7 +83,7 @@ dependency ordering wait for readiness.
 
 ```bash
 # Use your configured host ports if different from the defaults.
-curl --fail http://127.0.0.1:8501/_stcore/health
+curl --fail http://127.0.0.1:8501/healthz
 curl --fail http://127.0.0.1:8000/health
 curl --fail http://127.0.0.1:8001/health
 docker compose logs --tail=100
@@ -91,8 +94,7 @@ saved artifacts. Do not use `--volumes` unless you intend to delete that data.
 
 If `.env` or ADC is missing, complete the one-time setup. For permission errors,
 check the account's project/Vertex access and ADC quota project. For port conflicts,
-change the three host ports; open the matching Compose frontend, rather than an
-older standalone Streamlit instance. Removing the named volume deletes local artifacts.
+change the three host ports and open the matching Compose frontend. Removing the named volume deletes local artifacts.
 
 ## 5. Agent 3: executable output and revision
 
@@ -124,18 +126,24 @@ A successful exit and evaluation `ok` are separate signals. Synthetic data is
 **Cloud frontend:** [Open Paper2Baseline](https://frontend-62fjn5gcrq-uc.a.run.app/).
 For local access, start Compose and use the frontend URL in [section 4](#4-setup-and-local-run).
 
-1. Enter an experiment purpose, upload PDFs, then select **Generate baseline**.
-2. Follow real backend stage events and connection heartbeats. Progress counts
-   completed/skipped stages, not estimated time remaining.
-3. Inspect **Paper Skills**, **Relevance**, **Code & download**, and **Run & evaluation**.
-4. Download code, dataset cards, execution/evaluation records or the validation JSON.
-   **New experiment** clears the inputs and displayed results without deleting saved artifacts.
+1. Describe what you want to build, add one or more paper PDFs, then select **Build baseline**.
+2. Watch the steps finish live: Read paper, Check relevance, Find or write code,
+   Prepare data, Run in sandbox, Evaluate, plus Fix and re-run when a repair starts.
+   Steps follow real backend stage events, not estimated time. A finished step can be
+   opened while the run continues.
+3. When the run ends, the page states the outcome and offers **Download code**. Open any
+   step for its details: paper facts, relevance reasons, generated files and review,
+   dataset files and columns, run command and log excerpt, metrics, evaluator conclusion
+   and comparability with the paper.
+4. **Start a new baseline** clears the inputs. **Recent** reopens one of the last five
+   finished baselines; the list is stored in the browser only.
 
-Run & evaluation shows dataset files/columns, original and repaired attempts,
-metrics, evaluator conclusions and installation/runtime log excerpts (up to the
-last 4,000 bytes per stream). Missing evaluations and failed repairs are explicit.
-Repository recommendations are not executed. JSON-format retries and recovery
-are visible; interrupted streams are not automatically restarted.
+"Ready" is shown only when execution succeeded and the evaluation is `ok`. A suspicious
+result, a missing evaluation or a failed repair is shown as a warning or a failure.
+Repository recommendations are not executed. JSON-format retries appear in the live
+status; interrupted streams are not automatically restarted. The page no longer offers
+the JSON records (dataset card, execution, evaluation) as downloads; they remain in the
+pipeline response and on the shared volume. See [frontend/README.md](frontend/README.md).
 
 **Real local MS4 example:** an AdOGD experiment completed in **6 min 13 s**, with
 execution `succeeded`, evaluation `ok`, test accuracy **76.6%**, and synthetic data
@@ -174,8 +182,8 @@ also lists Dataset Agent, Runner and Processor contracts.
 
 ## 9. Tests
 
-Install [uv](https://docs.astral.sh/uv/) for local test execution. CI uses Python
-3.11 and committed lockfiles. Automated suites fake external model/provider calls;
+Install [uv](https://docs.astral.sh/uv/) for local test execution; the frontend and
+browser tests also need Node 22. CI uses Python 3.11, Node 22 and committed lockfiles. Automated suites fake external model/provider calls;
 no cloud credentials are needed to run them.
 
 ```bash
@@ -183,9 +191,10 @@ no cloud credentials are needed to run them.
 for c in backend paper_processor runner dataset_agent agent1 finetune; do
   (cd "$c" && uv sync --frozen --group dev && uv run pytest -q) || break
 done
-(cd frontend && uv sync --frozen && uv run python -m unittest discover -s tests -v)
+(cd frontend && npm ci && npm test)
 
-# Browser tests: Chromium installation is a one-time step.
+# Browser tests: they use the frontend dependencies installed above.
+# Chromium installation is a one-time step.
 (cd e2e && uv sync --frozen && uv run playwright install chromium && uv run pytest -v)
 ```
 
@@ -197,7 +206,7 @@ coverage, browser setup, reports and troubleshooting.
 
 [GitHub Actions](.github/workflows/ci.yml) runs on pushes to `milestone4` / `main`,
 pull requests and manual dispatch. It runs Ruff lint, six pytest suites with
-coverage, frontend AppTest, Playwright browser flows, and builds/health-checks
+coverage, frontend unit tests and build, Playwright browser flows, and builds/health-checks
 all five images. Backend, processor, Dataset Agent and Runner each enforce
 **at least 50% line coverage**; Agent 1 and fine-tuning coverage are report-only.
 

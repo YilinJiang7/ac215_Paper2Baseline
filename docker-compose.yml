@@ -99,31 +99,11 @@ services:
       start_period: 20s
       retries: 12
 
+  # React site served by nginx. The browser only talks to this container;
+  # nginx forwards /api/* to the backend (see frontend/nginx.conf.template).
   frontend:
     build:
       context: ./frontend
-    env_file:
-      - .env
-    environment:
-      BACKEND_URL: http://agent-backend:8000
-      PIPELINE_TIMEOUT: "3600"
-    depends_on:
-      agent-backend:
-        condition: service_healthy
-    ports:
-      - "127.0.0.1:${P2B_FRONTEND_PORT:-8501}:8501"
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=3)"]
-      interval: 5s
-      timeout: 5s
-      start_period: 20s
-      retries: 12
-
-  # New React frontend (Milestone 5). Runs next to the Streamlit frontend until it
-  # has passed a real end-to-end run. nginx in this container forwards /api/* to the backend.
-  frontend-react:
-    build:
-      context: ./frontend_react
     environment:
       BACKEND_URL: http://agent-backend:8000
       PORT: "8501"
@@ -131,7 +111,7 @@ services:
       agent-backend:
         condition: service_healthy
     ports:
-      - "127.0.0.1:${P2B_FRONTEND_REACT_PORT:-8601}:8501"
+      - "127.0.0.1:${P2B_FRONTEND_PORT:-8501}:8501"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8501/healthz"]
       interval: 5s

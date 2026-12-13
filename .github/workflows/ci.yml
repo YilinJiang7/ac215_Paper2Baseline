@@ -4,7 +4,7 @@
 #   lint   ruff over the whole repository (blocking rules only, see ruff.toml)
 #   test   unit and integration tests of every component, with a coverage
 #          report and a 50% coverage gate on the API and backend services;
-#          frontend rendering regressions (Streamlit AppTest)
+#          frontend unit tests (Vitest) and a production build
 #   e2e    a headless browser runs user flows on the real frontend against a
 #          backend stub
 #   build  docker build of every service image (nothing is pushed; deployment
@@ -32,6 +32,8 @@ permissions:
 
 env:
   UV_VERSION: "0.13.8"
+  # The frontend image builds with Node 22 (frontend/Dockerfile), so CI does too.
+  NODE_VERSION: "22"
   RUFF_VERSION: "0.17.6"
   # The Dockerfiles use Python 3.11, so the tests do too.
   UV_PYTHON: "3.11"
@@ -114,25 +116,33 @@ jobs:
             ${{ matrix.dir }}/junit.xml
           if-no-files-found: ignore
 
+  # React frontend: unit tests of the progress, result and history logic, then the
+  # same production build the Docker image runs.
   frontend-test:
-    name: Frontend rendering regressions
+    name: Frontend unit tests and build
     needs: lint
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: actions/setup-node@v5
         with:
-          version: ${{ env.UV_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
       - name: Install frontend dependencies
         working-directory: frontend
-        run: uv sync --frozen
-      - name: Test frontend states and interactions
+        run: npm ci
+      - name: Test frontend logic
         working-directory: frontend
-        run: uv run python -m unittest discover -s tests -v
+        run: npm test
+      - name: Build the production site
+        working-directory: frontend
+        run: npm run build
 
-  # Browser end-to-end tests: a headless Chromium drives the real Streamlit
-  # frontend, which talks to a backend stub with fixed answers (e2e/stub_backend.py).
+  # Browser end-to-end tests: a headless Chromium drives the real React frontend
+  # (its production build), which talks to a backend stub with fixed answers
+  # (e2e/stub_backend.py) through the same /api prefix nginx serves in Docker.
   e2e:
     name: Browser end-to-end
     needs: lint
@@ -145,9 +155,14 @@ jobs:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
           cache-dependency-glob: "**/uv.lock"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
       - name: Install frontend and test dependencies
         run: |
-          (cd frontend && uv sync --frozen)
+          (cd frontend && npm ci)
           (cd e2e && uv sync --frozen)
       - name: Install Chromium for Playwright
         working-directory: e2e
@@ -177,7 +192,9 @@ jobs:
         include:
           # port and health = where the container listens and its health endpoint.
           - { name: backend,         context: backend,       dockerfile: backend/Dockerfile,         port: 8000, health: /health }
-          - { name: frontend,        context: frontend,      dockerfile: frontend/Dockerfile,        port: 8501, health: /_stcore/health }
+          # nginx resolves its backend address when it starts, so the smoke test gives it
+          # one that needs no DNS. Only /healthz is checked; nothing is forwarded.
+          - { name: frontend,        context: frontend,      dockerfile: frontend/Dockerfile,        port: 8501, health: /healthz, run_args: "-e BACKEND_URL=http://127.0.0.1:8000" }
           # Built from the repository root because the image also copies agent1/.
           - { name: paper-processor, context: .,             dockerfile: paper_processor/Dockerfile, port: 8001, health: /health }
           - { name: runner,          context: runner,        dockerfile: runner/Dockerfile,          port: 8002, health: /health }
@@ -205,7 +222,7 @@ jobs:
       - name: Smoke test
         if: hashFiles(matrix.dockerfile) != ''
         run: |
-          docker run -d --name smoke -p ${{ matrix.port }}:${{ matrix.port }} paper2baseline-${{ matrix.name }}:ci
+          docker run -d --name smoke ${{ matrix.run_args }} -p ${{ matrix.port }}:${{ matrix.port }} paper2baseline-${{ matrix.name }}:ci
           url="http://localhost:${{ matrix.port }}${{ matrix.health }}"
           for i in $(seq 1 60); do
             if [ "$(docker inspect -f '{{.State.Running}}' smoke)" != "true" ]; then

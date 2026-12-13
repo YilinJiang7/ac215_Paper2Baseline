@@ -60,8 +60,8 @@ entry points, unsafe paths and incomplete reviewer responses.
 Docker Compose connects the backend, Dataset Agent, and Runner through the
 shared data volume. Configure both `DATASET_AGENT_URL` and `RUNNER_URL` when
 running the backend outside Compose. The backend waits for the validation
-result as part of `POST /pipeline`. Adjust `AGENT4_REQUEST_TIMEOUT` and the
-frontend `PIPELINE_TIMEOUT` for slower runs.
+result as part of `POST /pipeline`. Adjust `AGENT4_REQUEST_TIMEOUT` for slower
+runs; the frontend's nginx waits up to 3600 s (`frontend/nginx.conf.template`).
 
 For a generated bundle, Agent 4 prepares one dataset and runs the bundle once.
 Each completed execution goes to the Evaluator. A runtime, dependency, entry-spec, timeout, or required-metrics failure can trigger one Writer repair. For successful runs, the Evaluator can also request a repair based on the reported metrics. If evaluation fails, the backend uses the Runner checks. The Writer gets the original files, paper evidence,

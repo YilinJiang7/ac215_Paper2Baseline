@@ -201,25 +201,33 @@ All fields are described in [docs/agent4_evaluation.md](agent4_evaluation.md).
 
 ## Frontend
 
-The Streamlit frontend accepts PDFs and an experiment purpose, then calls
-`POST /pipeline/stream` by default, with `/pipeline` as the legacy fallback. Results have four tabs: Paper Skills, Relevance, Code & download,
-and Run & evaluation. The latter separates program exit status from the
-Evaluator verdict, shows the prepared dataset's files and columns, and preserves
-both original and repaired attempts with their separate run IDs.
+The React frontend ([frontend/](../frontend/README.md)) accepts PDFs and an experiment
+goal, then calls `POST /pipeline/stream` by default, with `/pipeline` as the legacy
+fallback. The browser sends these requests to the frontend container under `/api`;
+nginx forwards them to the backend, so the backend needs no CORS configuration.
 
-Each attempt includes metrics, evaluation suggestions, comparability, and
-installation/stdout/stderr excerpts returned by the Runner (up to the last
-4,000 bytes per stream). Full server logs are not fetched through the browser.
-Dataset cards, evaluation reports, execution records and the validation bundle
-can be downloaded as JSON. Missing evaluations and failed repairs are shown
-explicitly, rather than counted as approval. The frontend uses `POST /pipeline/stream` to show real stage changes and
-10-second connection heartbeats during the active request. The progress bar
-counts four main stages (including skipped stages), not elapsed-time completion
-or model quality. Code generation, review, dataset preparation, execution,
-evaluation and repair have separate status messages. An older backend without
-the streaming route falls back to `/pipeline` with an explicit notice that live
-progress is unavailable. An interrupted stream is not automatically retried,
-to avoid starting a duplicate experiment.
+One screen changes state: inputs, a live track of steps, then the outcome. The steps are
+Read paper, Check relevance, Find or write code, Prepare data, Run in sandbox and
+Evaluate; Fix and re-run appears only when the backend starts a repair. Each step follows
+the backend's stage events (`papers`, `matching`, `code` with `search` / `writer` /
+`reviewer`, `dataset`, `execution`, `evaluation`, and `repair` / `reexecution` /
+`reevaluation`), with ten-second connection heartbeats in between. There is no
+percentage or time estimate. A finished step can be opened during the run to read the
+backend's messages for it.
+
+The outcome separates program exit status from the Evaluator verdict: "ready" requires
+a succeeded execution and an `ok` evaluation. A suspicious result, a missing evaluation
+and a failed repair are shown as a warning or a failure, and a recommended repository is
+shown as not run. After the run, each step opens its details from the final result:
+prepared dataset files and columns, run command, exit code, durations and the last lines
+of output returned by the Runner, metrics, evaluation suggestions and comparability; the
+first attempt stays under Run in sandbox and Evaluate, the repaired one under Fix and
+re-run. Full server logs are not fetched through the browser, and the JSON records are
+not offered as downloads; the generated code ZIP is. The last five finished baselines
+can be reopened from **Recent**, which is stored in the browser only. An older backend
+without the streaming route falls back to `/pipeline` with a notice that live steps are
+unavailable. An interrupted stream is not automatically retried, to avoid starting a
+duplicate experiment.
 
 Agents 2 and 3 retry an unreadable model JSON response at most twice (three
 attempts total), preserving the original request and strengthening the JSON
@@ -229,15 +237,16 @@ empty, truncated, and non-object responses are rejected. Logs record response
 length, finish/block reasons and token counts, without recording response text.
 Transport and authentication errors are not retried as JSON format failures.
 
-Frontend rendering regressions run in CI with Streamlit AppTest. To run locally:
+Frontend logic is unit-tested in CI with Vitest. To run locally:
 
 ```bash
 cd frontend
-uv sync --frozen
-uv run python -m unittest discover -s tests -v
+npm ci
+npm test
 ```
 
-These tests cover rendering and interactions without a browser. Browser
+These tests cover progress events, outcome and step-detail logic, the stream reader and
+the Recent list, without a browser. Browser
 end-to-end tests in [e2e/](../e2e) drive this frontend in headless Chromium
 against a backend stub ([tests](TESTING.md)); a browser run against all five real
 services is in the [Compose validation record](LOCAL_COMPOSE_VALIDATION.md).

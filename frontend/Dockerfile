@@ -1,14 +1,18 @@
-FROM python:3.11-slim
-
-RUN pip install --no-cache-dir uv
-
+# Stage 1: build the static site.
+FROM node:22-alpine AS build
 WORKDIR /app
-COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY index.html vite.config.js ./
+COPY src ./src
+RUN npm run build
 
-COPY app.py agent4_ui.py progress_ui.py ./
-ENV PATH="/app/.venv/bin:$PATH"
-
+# Stage 2: nginx serves the site and forwards /api/* to the backend,
+# so the browser never needs to reach the backend directly.
+FROM nginx:1.27-alpine
+COPY nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build /app/dist /usr/share/nginx/html
+# BACKEND_URL has no trailing slash. PORT is set by Cloud Run; 8501 matches the old frontend.
+ENV BACKEND_URL=http://agent-backend:8000 \
+    PORT=8501
 EXPOSE 8501
-
-CMD ["streamlit", "run", "app.py", "--server.address=0.0.0.0", "--server.port=8501"]
