@@ -1,5 +1,5 @@
-# Generated from infra/config.example.json with baseline application image tag.
-# Review and rebuild images before deployment. Not proof of a cloud deployment.
+# Rendered for the deployed application commit 416a901983bc31c3ae25cde07293aa16cd34e76f.
+# The restored model is selected separately by the operator/ML-owned approved-model ConfigMap.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -94,7 +94,7 @@ spec:
       terminationGracePeriodSeconds: 600
       containers:
       - name: frontend
-        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/frontend:ea2a39f0f6c1
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/frontend:416a901983bc31c3ae25cde07293aa16cd34e76f
         imagePullPolicy: IfNotPresent
         ports:
         - name: http
@@ -110,19 +110,19 @@ spec:
           allowPrivilegeEscalation: false
         startupProbe:
           httpGet:
-            path: /_stcore/health
+            path: /healthz
             port: http
           periodSeconds: 5
           failureThreshold: 60
         readinessProbe:
           httpGet:
-            path: /_stcore/health
+            path: /healthz
             port: http
           periodSeconds: 5
           timeoutSeconds: 3
         livenessProbe:
           httpGet:
-            path: /_stcore/health
+            path: /healthz
             port: http
           periodSeconds: 20
           timeoutSeconds: 5
@@ -130,8 +130,8 @@ spec:
         env:
         - name: BACKEND_URL
           value: http://agent-backend:8000
-        - name: PIPELINE_TIMEOUT
-          value: '3600'
+        - name: PORT
+          value: '8501'
 ---
 apiVersion: v1
 kind: Service
@@ -182,7 +182,7 @@ spec:
       terminationGracePeriodSeconds: 600
       containers:
       - name: agent-backend
-        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/agent-backend:ea2a39f0f6c1
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/agent-backend:416a901983bc31c3ae25cde07293aa16cd34e76f
         imagePullPolicy: IfNotPresent
         ports:
         - name: http
@@ -296,7 +296,7 @@ spec:
       terminationGracePeriodSeconds: 600
       containers:
       - name: paper-processor
-        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/paper-processor:ea2a39f0f6c1
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/paper-processor:416a901983bc31c3ae25cde07293aa16cd34e76f
         imagePullPolicy: IfNotPresent
         ports:
         - name: http
@@ -402,7 +402,7 @@ spec:
       terminationGracePeriodSeconds: 600
       containers:
       - name: dataset-agent
-        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/dataset-agent:ea2a39f0f6c1
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/dataset-agent:416a901983bc31c3ae25cde07293aa16cd34e76f
         imagePullPolicy: IfNotPresent
         ports:
         - name: http
@@ -500,7 +500,7 @@ spec:
       terminationGracePeriodSeconds: 600
       containers:
       - name: runner
-        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/runner:ea2a39f0f6c1
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/runner:416a901983bc31c3ae25cde07293aa16cd34e76f
         imagePullPolicy: IfNotPresent
         ports:
         - name: http

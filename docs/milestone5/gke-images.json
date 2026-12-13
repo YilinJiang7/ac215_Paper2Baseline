@@ -1,0 +1,37 @@
+[
+  {
+    "package": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/agent-backend",
+    "tags": [
+      "416a901983bc31c3ae25cde07293aa16cd34e76f"
+    ],
+    "version": "sha256:3c7c8fb7f6797a71df6885a3325ab54cd3f20ba992c4a9513d7837cfba68dd9e"
+  },
+  {
+    "package": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/dataset-agent",
+    "tags": [
+      "416a901983bc31c3ae25cde07293aa16cd34e76f"
+    ],
+    "version": "sha256:55b96095d65474bd631275a3511eabb0b2d25c429aea0b8794196e0bb29ff50f"
+  },
+  {
+    "package": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/frontend",
+    "tags": [
+      "416a901983bc31c3ae25cde07293aa16cd34e76f"
+    ],
+    "version": "sha256:bc4b5f5ad1aba2c43ce5c94d530e5166551ea2945d9e34f731803457e34512d1"
+  },
+  {
+    "package": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/paper-processor",
+    "tags": [
+      "416a901983bc31c3ae25cde07293aa16cd34e76f"
+    ],
+    "version": "sha256:d582e9e0b6252b674d7df142cf59bfd8d3800dddd579ee6b6403a07a8fec97fd"
+  },
+  {
+    "package": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/runner",
+    "tags": [
+      "416a901983bc31c3ae25cde07293aa16cd34e76f"
+    ],
+    "version": "sha256:209f132a6df1b86b345c38f7790bd3edac7161d5e93abb0e8f26bf76790f4c74"
+  }
+]

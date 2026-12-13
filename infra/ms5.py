@@ -310,15 +310,29 @@ def execute_bootstrap(command):
 
 
 VERIFY_PY = r'''
-import json, pathlib, urllib.request, os
+import json, pathlib, urllib.request, urllib.error, os, time
+def fetch(url):
+    # Service routing can converge a little later than Deployment readiness.
+    deadline=time.monotonic()+90
+    attempts=0
+    while True:
+        attempts+=1
+        try:
+            with urllib.request.urlopen(url,timeout=5) as response:
+                return response.status,response.read().decode(),attempts
+        except (urllib.error.URLError,TimeoutError) as error:
+            if isinstance(error,urllib.error.HTTPError) and error.code not in (500,502,503,504):
+                raise
+            if time.monotonic()>=deadline:
+                raise
+            time.sleep(2)
 urls = {"frontend":"http://frontend/healthz", "frontend_proxy":"http://frontend/api/health", "backend":"http://agent-backend:8000/health", "processor":"http://paper-processor:8001/health",
         "dataset":"http://dataset-agent:8003/health", "runner":"http://runner:8002/health"}
 result={"health":{}}
 for name,url in urls.items():
-    with urllib.request.urlopen(url,timeout=15) as r:
-        body=r.read().decode()
-        result["health"][name]={"status":r.status,"body":body}
-skills=json.loads(urllib.request.urlopen("http://agent-backend:8000/skills",timeout=15).read())
+    status,body,attempts=fetch(url)
+    result["health"][name]={"status":status,"body":body,"attempts":attempts}
+skills=json.loads(fetch("http://agent-backend:8000/skills")[1])
 result["skills_count"]=len(skills)
 print(json.dumps(result,indent=2))
 '''

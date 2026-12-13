@@ -1,0 +1,19 @@
+{
+  "currentMasterVersion": "1.36.6-gke.1146000",
+  "currentNodeCount": 1,
+  "location": "us-central1-a",
+  "name": "paper2baseline-ms5",
+  "nodeConfig": {
+    "diskSizeGb": 30,
+    "diskType": "pd-standard",
+    "labels": {
+      "paper2baseline.io/data-node": "true"
+    },
+    "machineType": "e2-standard-4",
+    "serviceAccount": "p2b-ms5-node@paper2baseline.iam.gserviceaccount.com"
+  },
+  "status": "RUNNING",
+  "workloadIdentityConfig": {
+    "workloadPool": "paper2baseline.svc.id.goog"
+  }
+}

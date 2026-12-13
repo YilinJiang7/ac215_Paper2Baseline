@@ -1,0 +1,14 @@
+{
+  "repository": "YilinJiang7/ac215_Paper2Baseline",
+  "variables": {
+    "GCP_PROJECT_ID": "paper2baseline",
+    "GKE_CLUSTER": "paper2baseline-ms5",
+    "GKE_ZONE": "us-central1-a",
+    "GKE_NAMESPACE": "paper2baseline",
+    "AR_LOCATION": "us-central1",
+    "AR_REPOSITORY": "paper2baseline",
+    "GCP_WIF_PROVIDER": "projects/959795059814/locations/global/workloadIdentityPools/p2b-ms5-github/providers/github",
+    "GCP_DEPLOY_SERVICE_ACCOUNT": "p2b-ms5-deployer@paper2baseline.iam.gserviceaccount.com"
+  },
+  "private_keys_created": false
+}

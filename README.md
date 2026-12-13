@@ -1,9 +1,9 @@
 # Paper2Baseline — Milestone 5
 
-> **Milestone 5 status: work in progress on `milestone5`.** Done: the React frontend
-> ([section 7](#7-frontend)) with its unit and browser tests in CI. Not in this branch
-> yet: the Kubernetes deployment and scaling evidence, deployment on merge to `main`,
-> the 70% coverage gate (the gate is still 50%), and the evaluation step, threshold and
+> **Milestone 5 status: work in progress.** Done: the React frontend
+> ([section 7](#7-frontend)), GKE deployment, replica scaling evidence and GitHub
+> deployment identity setup ([cloud evidence](docs/milestone5/README.md)). Remaining:
+> deployment on merge to `main`, the 70% coverage gate (the gate is still 50%), and the evaluation step, threshold and
 > automatic trigger of the ML pipeline. Sections 11 and 12 still describe Milestone 4.
 
 Paper2Baseline turns research PDFs and an experiment goal into a repository
@@ -14,6 +14,9 @@ reproduction of a paper's published results.
 
 [Design document](docs/ARCHITECTURE.md) · [Local validation](docs/LOCAL_COMPOSE_VALIDATION.md) ·
 [Test guide](docs/TESTING.md) · [GitHub Actions](https://github.com/YilinJiang7/ac215_Paper2Baseline/actions)
+
+[Live GKE application](http://34.133.236.188) · [Showcase QR](docs/milestone5/showcase-qr.png) ·
+[Kubernetes operator guide](infra/README.md)
 
 ## 1. What changed
 

@@ -1,11 +1,14 @@
 """Deployment contracts that protect shared data, identity boundaries and recovery."""
 import copy
+import contextlib
+import io
 import json
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
+import urllib.error
 
 import yaml
 
@@ -22,6 +25,27 @@ def config():
 
 
 class DeploymentContracts(unittest.TestCase):
+    def test_health_check_accepts_service_routing_convergence(self):
+        attempts = []
+        def http(url, timeout):
+            attempts.append(url)
+            if len(attempts) == 1:
+                raise urllib.error.URLError("routing is warming")
+            response = MagicMock()
+            response.__enter__.return_value = response
+            response.status = 200
+            response.read.return_value = b"[]" if url.endswith("/skills") else b"ok"
+            return response
+        output = io.StringIO()
+        with patch("urllib.request.urlopen", side_effect=http), patch("time.sleep"), contextlib.redirect_stdout(output):
+            exec(ms5.VERIFY_PY, {})
+        self.assertEqual(json.loads(output.getvalue())["health"]["frontend"]["attempts"], 2)
+
+    def test_health_check_fails_when_routing_never_recovers(self):
+        with patch("urllib.request.urlopen", side_effect=urllib.error.URLError("unreachable")), patch("time.monotonic", side_effect=[0, 91]):
+            with self.assertRaises(urllib.error.URLError):
+                exec(ms5.VERIFY_PY, {})
+
     def test_rwo_data_services_share_one_node_and_claim(self):
         resources = ms5.manifests(config())
         pods = [r["spec"]["template"]["spec"] for r in resources
