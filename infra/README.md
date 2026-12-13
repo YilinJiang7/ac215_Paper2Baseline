@@ -170,7 +170,11 @@ uv run --project infra python infra/ms5.py qr \
 
 The QR tool rejects private/loopback IPs and embedded credentials, then requires HTTP 200 before writing the image and URL text. Check the resulting address from a phone on cellular data before submission. Ephemeral addresses can change if the Service is recreated; regenerate the QR then. No placeholder QR is a deployment deliverable.
 
-For the React frontend, keep `BACKEND_URL=http://agent-backend:8000` and the `/healthz` route, or update the manifest generator together with the frontend change. Rebuild/redeploy the integrated frontend image. Do not overwrite uncommitted UI work while synchronizing branches.
+For the React frontend, keep `BACKEND_URL=http://agent-backend:8000` (no trailing slash), `PORT=8501`, and the `/healthz` route, or update the manifest generator together with the frontend change. The frontend has no Google credentials and does not use `PIPELINE_TIMEOUT`. Rebuild/redeploy the integrated frontend image. Do not overwrite uncommitted UI work while synchronizing branches.
+
+The current public endpoint is **HTTP on port 80**, not HTTPS. Only the frontend Service is public; nginx forwards `/api/*` to the backend ClusterIP. The deployed nginx config disables response buffering/caching, sets proxy read/send inactivity timeouts to 3600 seconds, and allows `200m` request bodies (200 MiB including multipart overhead). The backend emits NDJSON progress and a heartbeat after 10 seconds without an event. No HTTP Ingress is deployed. If one is added, its timeout, streaming and upload settings must support the same traffic; a run can take several minutes. See the [frontend deployment guide](../frontend/README.md#production-deployment).
+
+`deploy-ms4.sh` is the historical Cloud Run script with pinned older images, including Streamlit. It is not used for this React/GKE deployment.
 
 ## Local rehearsal
 

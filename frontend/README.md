@@ -22,6 +22,25 @@ The browser only talks to this container. nginx serves the built site and forwar
 | `BACKEND_URL` | `http://agent-backend:8000` | Backend address, no trailing slash |
 | `PORT` | `8501` | Port nginx listens on (Cloud Run sets this itself) |
 
+## Production deployment
+
+The current GKE frontend is at **[http://34.133.236.188](http://34.133.236.188)**
+(HTTP on port 80; HTTPS is not configured). nginx listens on 8501 inside the
+container and forwards `/api/*` to the private backend Service. The frontend needs
+no Google credentials. Its health endpoint is **`/healthz`**, not `/_stcore/health`.
+
+`nginx.conf.template` disables response buffering and caching for `/api/*`, sets
+proxy read/send inactivity timeouts to 3600 seconds, and allows request bodies up
+to `200m` (200 MiB including multipart overhead). Runs can take several minutes.
+An additional HTTP load balancer or Ingress must allow long-running requests,
+stream progress without buffering, and accept the same upload size. The current
+GKE entry point is a TCP LoadBalancer Service, without an HTTP Ingress.
+
+`PIPELINE_TIMEOUT` is not used by this frontend. The root `deploy-ms4.sh` still
+targets the older Cloud Run images; use the [Kubernetes operator guide](../infra/README.md)
+for this deployment. [Live checks and scaling evidence](../docs/milestone5/README.md)
+are recorded separately from the stub-backed browser screenshots.
+
 ## Run with Docker Compose
 
 From the repository root:

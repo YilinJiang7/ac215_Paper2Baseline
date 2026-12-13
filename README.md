@@ -4,7 +4,7 @@
 > ([section 7](#7-frontend)), GKE deployment, replica scaling evidence and GitHub
 > deployment identity setup ([cloud evidence](docs/milestone5/README.md)). Remaining:
 > deployment on merge to `main`, the 70% coverage gate (the gate is still 50%), and the evaluation step, threshold and
-> automatic trigger of the ML pipeline. Sections 11 and 12 still describe Milestone 4.
+> automatic trigger of the ML pipeline. See the [requirement checklist](#11-milestone-5-deliverables).
 
 Paper2Baseline turns research PDFs and an experiment goal into a repository
 recommendation or a generated, reviewed codebase. Agent 4 prepares data, executes
@@ -33,7 +33,7 @@ with unit, integration, frontend, browser and container smoke checks.
 
 ## 2. System overview
 
-| Compose service | Port inside Compose | Responsibility / source |
+| Service | Container port | Responsibility / source |
 |---|---:|---|
 | `frontend` | 8501 | React site served by nginx: inputs, live step progress, result, step details and code download; forwards `/api/*` to the backend; [frontend/](frontend/) |
 | `agent-backend` | 8000 | Orchestration, Agent 2 matching, Agent 3 generation, Agent 4 evaluation; [backend/](backend/) |
@@ -41,9 +41,14 @@ with unit, integration, frontend, browser and container smoke checks.
 | `dataset-agent` | 8003 | Prepare data and provenance; [dataset_agent/](dataset_agent/) |
 | `runner` | 8002 | Install and execute generated code; record logs and metrics; [runner/](runner/) |
 
-Services share artifacts through a named volume at `/data`. The backend calls
-other services using Compose DNS names. Dataset Agent and Runner have no published
-host ports. [finetune_data/](finetune_data/), [finetune/](finetune/) and
+In local Compose, services share a named volume at `/data`; Dataset Agent and Runner
+have no published host ports. On GKE, the four data services share a 20 GiB
+ReadWriteOnce PVC on one labelled node. The frontend is the only public Service;
+nginx forwards `/api/*` to the internal backend, which calls the other services
+using Kubernetes Service DNS. The paper-processor image includes and runs Agent 1;
+Agent 1 is not a separate sixth container.
+
+[finetune_data/](finetune_data/), [finetune/](finetune/) and
 [pipeline/](pipeline/) contain offline data, training/evaluation and ML pipeline work.
 
 ## 3. Application design
@@ -61,7 +66,7 @@ models/tuned endpoint. The default model configuration uses Vertex AI, without a
 **First-time setup on a new machine** (skip this if the repository, ADC and `.env` are already configured):
 
 ```bash
-git clone --branch milestone4 https://github.com/YilinJiang7/ac215_Paper2Baseline.git
+git clone --branch milestone5 https://github.com/YilinJiang7/ac215_Paper2Baseline.git
 cd ac215_Paper2Baseline
 gcloud config set project paper2baseline
 gcloud auth application-default login
@@ -177,8 +182,31 @@ That run was made in Milestone 4, before the interface changed. On 2026-12-12 th
 paper and goal were run through this frontend on the same stack: the steps updated live
 and the generated ZIP downloaded. No JSON record was saved for that second run.
 
-**Public deployment.** The Cloud Run deployment has not been updated to this interface
-yet, so no public link is given here. It will be added when the new frontend is deployed.
+**Public deployment.** The React/nginx frontend is deployed on GKE at
+**[http://34.133.236.188](http://34.133.236.188)**. This endpoint serves HTTP on port 80;
+HTTPS is not configured. The old Cloud Run deployment is separate and has not been
+updated by the Kubernetes deployment. See [section 11](#11-milestone-5-deliverables)
+for cloud evidence and scaling commands.
+
+**Frontend deployment settings:**
+
+| Setting | Current GKE value / behavior |
+|---|---|
+| `BACKEND_URL` | `http://agent-backend:8000`, without a trailing slash |
+| `PORT` | `8501` inside the container; the public Service listens on port 80 |
+| Health check | `GET /healthz` |
+| Browser API requests | Same-origin `/api/*`, forwarded by nginx; no separate backend public URL or CORS configuration |
+| Credentials | None mounted in the frontend; Google model access belongs to the backend services |
+| Streaming | nginx response buffering and caching disabled; proxy read/send timeouts set to 3600 seconds |
+| Upload size | nginx request-body limit is `200m` (200 MiB for the entire multipart request) |
+
+Runs can take several minutes (the recorded local run above took 6 min 13 s).
+The backend sends NDJSON progress and a heartbeat after 10 seconds without an event.
+The current GKE entry point is a TCP LoadBalancer Service, with no HTTP Ingress in
+front of nginx. If an HTTP proxy or Ingress is added, configure it to allow long
+requests, preserve streaming responses and accept the upload body size. nginx's
+3600-second read/send settings are inactivity timeouts, not a total job deadline.
+The frontend does not use `PIPELINE_TIMEOUT`.
 
 ## 8. API
 
@@ -239,15 +267,69 @@ all five images. Backend, processor, Dataset Agent and Runner each enforce
 and `test-results-*` artifacts contain coverage/JUnit reports; `e2e-artifacts`
 contains browser screenshots and server logs.
 
-## 11. Milestone 4 deliverables
+## 11. Milestone 5 deliverables
 
-| Requirement | Evidence |
+Status checked December 12, 2026 (Eastern time). The deployment and replica demo
+are complete; the remaining items below still need implementation or verification.
+
+| Requirement | Status and evidence |
 |---|---|
-| Application Design Document | [Architecture, MS1/MS2 mockups, user flow, data-flow and sequence diagrams](docs/ARCHITECTURE.md) |
-| APIs & Frontend Implementation | [Local setup](#4-setup-and-local-run), [frontend screenshot](#7-frontend), [API reference](docs/API.md), component Dockerfiles and Compose |
-| Continuous Integration Setup | [Workflow](.github/workflows/ci.yml) and [Actions results](https://github.com/YilinJiang7/ac215_Paper2Baseline/actions) |
-| Automated Testing Implementation | [Service/frontend suites and browser tests](docs/TESTING.md#3-kinds-of-tests); coverage gates in [section 10](#10-continuous-integration) |
-| Test Documentation | [Tools, strategy and manual test instructions](docs/TESTING.md) |
+| Deploy the application to Kubernetes | Complete: five GKE Deployments, all 1/1 ready; [cluster and live service checks](docs/milestone5/README.md#actual-gke-results) |
+| Manually scale replicas up and down | Complete: `dataset-agent` desired/ready **1/1 → 3/3 → 1/1**; [commands and terminal output](docs/milestone5/gke-scaling.log), [pod counts and timestamps](docs/milestone5/gke-scaling.json) |
+| Unit tests across containers | Existing CI runs six Python suites, frontend unit tests/build and smoke checks for all five images; [workflow](.github/workflows/ci.yml) |
+| API integration tests on every PR | Existing service/API tests run on every PR; browser E2E uses a stub backend. Full-stack cloud checks are currently operator-run, not a PR job; [test guide](docs/TESTING.md) |
+| At least 70% API/backend line coverage and untested-code documentation | Incomplete: current blocking gates are **50%**, not 70%; coverage reports identify missing lines. Complete the threshold and module/function gap documentation before submission |
+| Deploy after merge to `main` | Incomplete: cloud identity and repository variables are configured, but [the deployment job fragment](infra/deploy-job.yml.example) is inactive; GitHub OIDC exchange and automatic deployment still need verification |
+| Integrated preprocessing, training and evaluation | Partial: the [existing Vertex pipeline](pipeline/README.md) includes data preparation and tuning; its evaluation step is not yet integrated |
+| Retraining triggered by new data/code, with a performance gate before deployment | Incomplete: automated triggers, documented metrics/thresholds and gated promotion need integration. Restoring model serving does not establish this requirement |
+
+### Access and deployment checks
+
+Project `paper2baseline`; cluster `paper2baseline-ms5`; zone `us-central1-a`;
+namespace `paper2baseline`. The application runs on one `e2-standard-4` worker.
+From the repository root, an authorized operator can inspect the existing cluster:
+
+```bash
+export KUBECONFIG="$PWD/infra/gke.kubeconfig"
+gcloud container clusters get-credentials paper2baseline-ms5 \
+  --project=paper2baseline --zone=us-central1-a
+kubectl --context gke_paper2baseline_us-central1-a_paper2baseline-ms5 \
+  -n paper2baseline get deployments,pods,services
+curl --fail http://34.133.236.188/healthz
+curl --fail http://34.133.236.188/api/health
+```
+
+[Operator setup and image deployment](infra/README.md) ·
+[Cloud verification records](docs/milestone5/README.md) ·
+[Showcase QR](docs/milestone5/showcase-qr.png).
+The external IP may change if the frontend Service is recreated; update the URL
+and QR then. Public HTTP/API checks passed; a live GKE browser walkthrough has not
+yet been recorded. The screenshots in section 7 come from the browser-test setup.
+
+### Reproduce the replica demo
+
+These commands change the dataset-agent replica count and wait for readiness at
+each stage. The saved evidence records the completed run; rerunning is optional.
+
+```bash
+for replicas in 1 3 1; do
+  kubectl --context gke_paper2baseline_us-central1-a_paper2baseline-ms5 \
+    -n paper2baseline scale deployment/dataset-agent --replicas="$replicas"
+  kubectl --context gke_paper2baseline_us-central1-a_paper2baseline-ms5 \
+    -n paper2baseline rollout status deployment/dataset-agent --timeout=180s
+  kubectl --context gke_paper2baseline_us-central1-a_paper2baseline-ms5 \
+    -n paper2baseline get deployment/dataset-agent
+done
+```
+
+For timestamped JSON and terminal logs, use `infra/ms5.py scale` as described in
+the [operator guide](infra/README.md#acceptance-evidence-and-scaling). This is pod
+replica scaling on one node, not a load test, node autoscaling or proof of higher
+throughput. Shared storage and in-memory state limit multi-node scaling.
+
+Earlier Milestone 4 evidence remains in the [design document](docs/ARCHITECTURE.md),
+[local Compose validation](docs/LOCAL_COMPOSE_VALIDATION.md), [API reference](docs/API.md)
+and [test guide](docs/TESTING.md).
 
 ## 12. Limitations and further reference
 
@@ -258,9 +340,15 @@ Runner is process/container containment with network access, not VM isolation.
 Long requests have progress events but no durable job/resume API. See
 [detailed limitations](docs/AGENT_WORKFLOWS.md#limitations-and-next-steps).
 
-Monitoring, training, evaluation, the Vertex Pipeline, Cloud Run and versioning
-are covered in [docs/OPERATIONS.md](docs/OPERATIONS.md). Cloud Run deployments have also been exercised; MS4's core acceptance evidence is
-local Compose. Supporting records and historical MS3 commands remain in that reference.
+The GKE deployment uses one node and shared ReadWriteOnce storage; it is not highly
+available. Model-access and synthetic PDF smoke tests establish serving availability,
+not model quality or a complete cloud PDF-to-baseline run. Remaining Milestone 5
+work is listed in [section 11](#11-milestone-5-deliverables).
+
+Monitoring, training, evaluation, the Vertex Pipeline and historical Cloud Run
+deployment are covered in [docs/OPERATIONS.md](docs/OPERATIONS.md). `deploy-ms4.sh`
+pins the older Cloud Run images, including the Streamlit frontend; it is not the
+React/GKE deployment command. Current Kubernetes operations use [infra/](infra/README.md).
 
 ## 13. Team
 
