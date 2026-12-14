@@ -18,6 +18,12 @@ As a pipeline step (pipeline/pipeline.py): tune on given files, wait, write the 
     python src/tune.py submit --train-uri gs://.../train.jsonl --val-uri gs://.../val.jsonl \
         --wait --output /tmp/outputs/result.json
 
+In the retraining pipeline the files come from that round's dataset
+(datasets/finetune-r<stamp>/), not from finetune-v1, so DATA_URIS below is only
+the default for a manual submit. The tuned model is not deployed here: it is
+evaluated and gated, and a passing model becomes the candidate
+(docs/ML_WORKFLOW.md).
+
 Each submit writes runs/<display_name>.json so a run can be traced and repeated.
 """
 
