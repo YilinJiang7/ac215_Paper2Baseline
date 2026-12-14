@@ -3,7 +3,11 @@
 #   gcloud builds submit . --config pipeline/cloudbuild.yaml --ignore-file pipeline/.gcloudignore
 FROM python:3.11-slim
 
-RUN pip install --no-cache-dir uv
+# git: evaluate.py records the commit with `git rev-parse`; without the binary it crashes
+# (with git but no .git folder it records null).
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir uv
 
 COPY agent1 /app/agent1
 COPY finetune/pyproject.toml finetune/uv.lock /app/finetune/
