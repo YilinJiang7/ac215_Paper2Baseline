@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+import logging
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
+from src import llm as llm_module
 from src.llm import JSON_ATTEMPTS, LLMClient, ModelResponseError, _json_object
 
 
@@ -140,5 +142,43 @@ def test_vertex_records_finish_reason_and_usage():
     assert "STOP" in usage["finish_reason"]
     assert usage["input_tokens"] == 10
     assert usage["output_tokens"] == 5
+    assert usage["thinking_tokens"] == 0 and usage["cached_tokens"] == 0
     config = llm.client.models.generate_content.call_args.kwargs["config"]
     assert config.response_mime_type == "application/json"
+
+
+@pytest.fixture
+def usage_lines():
+    lines = []
+    handler = logging.Handler()
+    handler.emit = lambda record: lines.append(json.loads(record.getMessage()))
+    logging.getLogger("llm_usage").addHandler(handler)
+    yield lines
+    logging.getLogger("llm_usage").removeHandler(handler)
+
+
+def test_every_attempt_logs_tokens_and_cost(usage_lines):
+    tokens = {"input_tokens": 1000, "cached_tokens": 0, "output_tokens": 100, "thinking_tokens": 50}
+    llm, call = fake_client("vertex", [("not JSON", tokens), ('{"ok": true}', tokens)])
+    llm.model, llm.location = "gemini-3.8-flash", "global"
+    assert llm.json("system", "user") == {"ok": True}
+    first, second = usage_lines
+    assert (first["attempt"], first["status"], first["severity"]) == (1, "invalid_response", "WARNING")
+    assert (second["attempt"], second["status"]) == (2, "ok")
+    assert second["event"] == "llm_call" and second["component"] == "agent-backend"
+    assert second["thinking_tokens"] == 50
+    assert second["cost_usd"] == pytest.approx((1000 * 0.75 + 150 * 3.75) / 1e6)
+
+
+def test_cost_is_null_without_a_price(usage_lines):
+    llm, call = fake_client("openai", [('{"ok": true}', {"input_tokens": 10, "output_tokens": 2})])
+    llm.location = "openai"
+    llm.json("system", "user")
+    assert usage_lines[0]["input_tokens"] == 10 and usage_lines[0]["cost_usd"] is None
+
+
+def test_prices_by_model_and_region():
+    assert llm_module.price_for("gemini-3.8-flash")["input"] == 0.75
+    assert llm_module.price_for("gemini-3.8-flash", "us-central1")["input"] == pytest.approx(0.825)
+    assert llm_module.price_for("projects/1/locations/us/endpoints/2") == llm_module.PRICES["tuned-endpoint"]
+    assert llm_module.price_for("gpt-4.1-mini") is None

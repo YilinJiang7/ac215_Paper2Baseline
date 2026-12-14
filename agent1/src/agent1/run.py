@@ -17,6 +17,7 @@ From the command line, for a quick check on one paper:
 from __future__ import annotations
 
 import argparse
+import contextvars
 import hashlib
 import json
 import os
@@ -27,7 +28,7 @@ from pathlib import Path
 import pymupdf
 from google.genai import types
 
-from . import merge, metadata
+from . import llm, merge, metadata
 from .metadata import META_MODEL, META_VERSION, describe_paper
 from .outline import OUTLINE_MODEL, OUTLINE_VERSION, TAG_MODEL, from_embedded, from_model, has_embedded_outline, tag_headings
 from .summarize import summarize_unit
@@ -91,18 +92,22 @@ def step2(units: list[dict], context: dict, model: str, thinking: types.Thinking
         return u["unit_id"], None
 
     with ThreadPoolExecutor(workers) as pool:
-        return {uid: out for uid, out in pool.map(one, todo) if out is not None}
+        # Each task gets a copy of this thread's context, so its log lines keep the paper id.
+        futures = [pool.submit(contextvars.copy_context().run, one, u) for u in todo]
+        return {uid: out for uid, out in (f.result() for f in futures) if out is not None}
 
 
 def run_agent1(pdf: bytes | str | Path, paper_id: str = "paper", unit_model: str = UNIT_MODEL,
                unit_thinking: types.ThinkingLevel = UNIT_THINKING) -> dict:
-    """Run all three steps on one PDF (bytes or path). `paper_id` only prefixes unit ids."""
+    """Run all three steps on one PDF (bytes or path). `paper_id` prefixes unit ids
+    and tags each model call's token and cost log line."""
     t0 = time.time()
     doc = pymupdf.open(stream=pdf, filetype="pdf") if isinstance(pdf, bytes) else pymupdf.open(pdf)
-    title, outline, units = step1(doc, paper_id)
-    results = step2(units, paper_context(units, title), unit_model, unit_thinking)
-    merged = merge.merge_paper(units, results)
-    meta = describe_paper(units, merged["sections"], title)
+    with llm.paper_scope(paper_id):
+        title, outline, units = step1(doc, paper_id)
+        results = step2(units, paper_context(units, title), unit_model, unit_thinking)
+        merged = merge.merge_paper(units, results)
+        meta = describe_paper(units, merged["sections"], title)
     return {
         "title": title,
         "metadata": meta,
