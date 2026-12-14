@@ -39,9 +39,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "retrain, evaluate-only, or check (report new papers, submit nothing)"
+        description: "Retrain, evaluate an endpoint, report new papers, or check shadow evaluation"
         type: choice
-        options: [retrain, evaluate-only, check]
+        options: [retrain, evaluate-only, check, shadow-check]
         default: retrain
       endpoint:
         description: "evaluate-only: endpoint to evaluate"
@@ -86,6 +86,7 @@ jobs:
 
       - name: Decide
         id: decide
+        if: inputs.mode != 'shadow-check'
         env:
           EVENT: ${{ github.event_name }}
           MODE: ${{ inputs.mode }}
@@ -109,17 +110,24 @@ jobs:
                  "(threshold $RETRAIN_EVERY). Candidate pending: $pending."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Check both endpoints and run shadow evaluation
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'shadow-check'
+        working-directory: finetune
+        env:
+          GOOGLE_CLOUD_PROJECT: ${{ vars.GCP_PROJECT_ID }}
+        run: uv run --frozen python src/shadow_deployment.py --check-endpoints
+
       - uses: docker/setup-buildx-action@v4.4.1
-        if: steps.decide.outputs.run != 'none'
+        if: steps.decide.outputs.run == 'evaluate' || steps.decide.outputs.run == 'retrain'
       - name: Build and push the pipeline image for this commit
-        if: steps.decide.outputs.run != 'none'
+        if: steps.decide.outputs.run == 'evaluate' || steps.decide.outputs.run == 'retrain'
         run: |
           gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
           docker buildx build --platform linux/amd64 -f finetune/Dockerfile \
             -t "$REGISTRY/finetune:${GITHUB_SHA::12}" --push .
 
       - name: Submit the pipeline
-        if: steps.decide.outputs.run != 'none'
+        if: steps.decide.outputs.run == 'evaluate' || steps.decide.outputs.run == 'retrain'
         env:
           RUN: ${{ steps.decide.outputs.run }}
           ENDPOINT: ${{ inputs.endpoint }}

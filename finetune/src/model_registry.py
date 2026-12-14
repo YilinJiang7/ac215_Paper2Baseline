@@ -79,15 +79,17 @@ def load(uri: str = REGISTRY_URI) -> tuple[dict | None, int]:
     if not blob.exists():
         return None, 0
     blob.reload()
-    return json.loads(blob.download_as_text()), blob.generation
+    return json.loads(blob.download_as_text(if_generation_match=blob.generation)), blob.generation
 
 
-def save(record: dict, generation: int, uri: str = REGISTRY_URI) -> None:
+def save(record: dict, generation: int, uri: str = REGISTRY_URI) -> int:
     """Write only if the object is still at `generation` (0 = must not exist yet)."""
     from google.api_core.exceptions import PreconditionFailed
     try:
-        _blob(uri).upload_from_string(json.dumps(record, indent=2) + "\n", content_type="application/json",
-                                      if_generation_match=generation)
+        blob = _blob(uri)
+        blob.upload_from_string(json.dumps(record, indent=2) + "\n", content_type="application/json",
+                                if_generation_match=generation)
+        return int(blob.generation)
     except PreconditionFailed as e:
         raise RegistryConflict(f"{uri} changed since it was read; read it again") from e
 
