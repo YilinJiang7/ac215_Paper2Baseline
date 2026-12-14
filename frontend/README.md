@@ -3,6 +3,11 @@
 The web interface: upload a paper PDF, describe what you want to build, watch the
 pipeline steps finish live, and download code that has already been run and checked.
 
+The footer introduces the five team members and includes a scannable QR code for
+the public app. Its layout stacks on phones. If the public address changes, update
+the link in `src/TeamFooter.jsx` and replace `src/assets/showcase-qr.png` with the
+regenerated showcase QR from `docs/milestone5/`.
+
 It replaced the Milestone 4 Streamlit app. No backend, processor, dataset-agent or
 runner code changed: this app uses the existing backend routes.
 
@@ -73,6 +78,7 @@ see [docs/TESTING.md](../docs/TESTING.md).
 | File | What it does |
 |---|---|
 | `src/App.jsx` | The four screens (input, running, done, error) and their state |
+| `src/TeamFooter.jsx` | Team introduction, member names and showcase QR |
 | `src/components.jsx` | Step track, step details panel, "How it works" dialog, icons |
 | `src/pipeline.js` | Pure logic: progress events to step states, result to summary and step details |
 | `src/api.js` | Calls the backend and reads the NDJSON progress stream |

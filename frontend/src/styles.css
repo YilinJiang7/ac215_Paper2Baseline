@@ -156,6 +156,21 @@ h1 { font-family: var(--display); font-weight: 700; letter-spacing: -0.025em; li
 .detail-links a { display: inline-flex; align-items: center; gap: 6px; font-size: 17px; font-weight: 600; color: var(--accent); overflow-wrap: anywhere; }
 .detail-links span { display: block; margin-top: 2px; font-size: 15px; line-height: 1.45; color: var(--muted); }
 
+/* team and showcase QR */
+.team-footer { display: flex; justify-content: center; padding: 0 32px 36px; }
+.team-card { width: 100%; max-width: 1040px; display: grid; grid-template-columns: minmax(0, 1fr) 230px; align-items: center; gap: 36px; padding: 32px 36px; background: var(--card); border: 1px solid var(--line); border-radius: 28px; box-shadow: 0 16px 36px -28px rgba(28, 25, 23, 0.3); }
+.team-info { min-width: 0; }
+.team-eyebrow { margin-bottom: 10px; font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); }
+.team-card h2 { font-family: var(--display); font-size: 32px; line-height: 1.15; font-weight: 700; letter-spacing: -0.02em; }
+.team-description { max-width: 580px; margin-top: 12px; font-size: 16px; line-height: 1.55; color: var(--muted); }
+.team-members { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.team-members li { padding: 8px 13px; border-radius: 999px; background: var(--wash); font-size: 15px; line-height: 1.35; font-weight: 600; }
+.team-qr { display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 0; padding-left: 28px; border-left: 1px solid var(--row-line); text-align: center; }
+.team-qr a { display: block; border-radius: 12px; }
+.team-qr img { display: block; width: 198px; height: 198px; image-rendering: pixelated; }
+.team-qr figcaption { display: flex; flex-direction: column; gap: 3px; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.team-qr strong { font-size: 15px; font-weight: 600; color: var(--accent); }
+
 /* how it works */
 .overlay { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; padding: 24px; }
 .scrim { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: rgba(28, 25, 23, 0.4); cursor: default; }
@@ -195,4 +210,8 @@ h1 { font-family: var(--display); font-weight: 700; letter-spacing: -0.025em; li
   .main { padding: 0 16px 32px; align-items: flex-start; }
   .btn.big { width: 100%; }
   .detail-rows > div { grid-template-columns: 110px minmax(0, 1fr); }
+  .team-footer { padding: 0 16px 24px; }
+  .team-card { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 24px; border-radius: 24px; }
+  .team-card h2 { font-size: 28px; }
+  .team-qr { padding: 20px 0 0; border-left: 0; border-top: 1px solid var(--row-line); }
 }

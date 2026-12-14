@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PipelineError, downloadUrl, streamPipeline } from './api.js';
 import { AboutDialog, DetailPanel, GoalDialog, Icon, Logo, PATHS, RecentDialog, Track } from './components.jsx';
 import { addEntry, formatWhen, loadHistory, makeEntry, removeEntry } from './history.js';
+import TeamFooter from './TeamFooter.jsx';
 import {
   STEPS, applyEvent, clock, duration, initialProgress, isValidResult, liveDetails, markFailed,
   statesFromResult, stepDetails, summarize, visibleSteps,
@@ -254,6 +255,8 @@ export default function App() {
           {screen === 'done' && !detail && <p className="hint">Click any step to see what happened.</p>}
         </div>
       </main>
+
+      <TeamFooter />
 
       {about && <AboutDialog onClose={() => setAbout(false)} />}
       {goalOpen && <GoalDialog goal={run.goal} fileNames={run.fileNames} onClose={() => setGoalOpen(false)} />}
