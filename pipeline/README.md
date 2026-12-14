@@ -1,18 +1,26 @@
 # pipeline: Vertex AI pipeline for the Agent 1 unit summarizer
 
-MS3 requirement 3: an automated workflow on Vertex AI Pipelines (Kubeflow Pipelines v2).
+Automated retraining with a quality gate on Vertex AI Pipelines (Kubeflow Pipelines v2).
+Built in Milestone 3 (data steps and tuning); the new-data, evaluation, gate and
+candidate steps were added in Milestone 5. How triggers, data, thresholds and
+promotion fit together: [docs/ML_WORKFLOW.md](../docs/ML_WORKFLOW.md).
 
 ```
-data steps  ->  tune  ->  evaluate
+new data -> step 1 -> teacher labels -> tuning files -> tune -> evaluate -> gate -> candidate
 ```
 
-| Step | Status | Runs |
-|---|---|---|
-| Data: step 1 → teacher labels → tuning files | done | `finetune/src/pipeline_steps.py` in the `finetune` image. By default it reuses the step 1 output and labels in `datasets/finetune-v1/` (no model calls; existing data is never overwritten), rebuilds `train.jsonl` / `val.jsonl` with `build_jsonl.py`, checks that they match the published files, and passes their URIs to the tune step |
-| Tune | done | `finetune/src/tune.py submit --wait` in the `finetune` image: starts a Vertex AI tuning job, waits, outputs job, model and endpoint |
-| Evaluate base vs tuned | not added yet | reads the endpoint from the tune step's output |
+| Step | Runs (all in the `finetune` image) |
+|---|---|
+| New data | `finetune/src/retrain_data.py build`: new folder `datasets/finetune-r<stamp>/` with the base papers plus papers uploaded since the production model was trained (new papers go to train) |
+| Step 1 | `finetune/src/pipeline_steps.py step1` on the new folder (reuses units when they exist for the current outline version) |
+| Teacher labels | `finetune/src/retrain_labels.py`: `label_units.py` pointed at the new folder; only units without a label cost a call. `datasets/finetune-v1` is never relabelled |
+| Tuning files | `finetune/src/pipeline_steps.py tuning-files`: `train.jsonl` / `val.jsonl` for the new folder |
+| Tune | `finetune/src/tune.py submit --wait`: Vertex AI tuning job; outputs job, model and endpoint |
+| Evaluate | `finetune/src/evaluate_step.py`: `evaluate.py` + `judge_evaluation.py`, base vs tuned on the fixed 61 test units; results in `gs://paper2baseline-data-2026/evaluations/unit_summarizer/` |
+| Gate | `finetune/src/gate.py`: every threshold must hold, otherwise the run ends here |
+| Candidate | `finetune/src/model_registry.py propose`: the passing model becomes the candidate in `models/unit_summarizer/current.json` (refused while another candidate is pending) |
 
-This folder is new in Milestone 3.
+With `--evaluate-only <endpoint>` the pipeline runs only evaluate and gate on an existing model.
 
 ## GCP resources
 
@@ -43,12 +51,21 @@ docker buildx build --platform linux/amd64 -f finetune/Dockerfile \
 
 ```bash
 uv sync
-uv run python run.py --compile-only    # writes summarizer_pipeline.yaml
-uv run python run.py                   # compile and submit; prints the Vertex console link
-uv run python run.py --epochs 4        # override a parameter
-uv run python run.py --skip-tuning     # data steps only (no tuning job, a few minutes)
+uv run python run.py --compile-only                     # writes summarizer_pipeline.yaml
+uv run python run.py                                    # retrain: compile and submit; prints the Vertex console link
+uv run python run.py --epochs 4                         # override a parameter
+uv run python run.py --skip-tuning                      # new data and data steps only (no tuning job)
+uv run python run.py --evaluate-only <endpoint>         # evaluate + gate an existing model
+uv run python run.py --evaluate-only <endpoint> --gate-override summary_faithfulness_mean=4.95   # gate blocks it
+uv run python run.py --no-propose                       # retrain and gate, but do not record a candidate
 ```
 
-Data step options: `--no-reuse-labels --label-limit N` labels missing units (resuming, never overwriting); `--no-reuse-step1` rebuilds step 1 only when no output exists for that `outline_version`; `--publish` replaces published tuning files if a rebuild differs. The data steps run `label_units.py` and `build_jsonl.py` exactly as a manual run does; `split.json` is read from the bucket because the image does not contain `finetune_data/`.
+`.github/workflows/retrain.yml` runs the same `run.py` after building the image for
+its commit (`P2B_FINETUNE_IMAGE` selects the image tag at compile time).
+
+The data steps run `label_units.py` and `build_jsonl.py` as a manual run does;
+`split.json` is read from the dataset folder in the bucket because the image does
+not contain `finetune_data/`. The original `labels` step (`labels_op`) only works
+for `finetune-v1` and is not part of the retraining branch.
 
 The pipeline runs in `us-central1` as `paper2baseline-runtime@paper2baseline.iam.gserviceaccount.com`, with `gs://paper2baseline-data-2026/pipelines` as its root. That account has Vertex AI User on the project (to start the tuning job) and object access on the bucket. W&B logging is skipped inside the pipeline because no API key is passed in; run `uv run python src/tune.py log <job>` from `finetune/` afterwards to record the run.
