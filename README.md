@@ -1,55 +1,39 @@
-# Paper2Baseline — Milestone 5
+# Paper2Baseline
 
-Milestone 5 focuses on Kubernetes deployment, CI/CD, automated model retraining
-and promotion, and the new React frontend. Paper2Baseline takes research PDFs
-and an experiment goal, then recommends a repository or generates, runs and
-checks a baseline implementation.
-
-This README covers Milestone 5. Local development instructions are in the
-[setup guide](docs/LOCAL_SETUP.md); detailed API and agent behavior remain in the
-component documentation.
+Paper2Baseline turns research papers into a working starting point. You upload
+one or more PDFs and describe the experiment you want to build; the app reads the
+papers, checks they fit your goal, finds or writes a baseline implementation,
+prepares data, runs the code in a sandbox and evaluates the result.
 
 **[Live application](http://34.133.236.188)** ·
 [Showcase QR](docs/milestone5/showcase-qr.png) ·
-[Cloud evidence](docs/milestone5/README.md) ·
-[Kubernetes operator guide](infra/README.md) ·
+<!-- TODO: add the video link --> Video ·
+<!-- TODO: add the blog post link --> Blog post ·
 [GitHub Actions](https://github.com/YilinJiang7/ac215_Paper2Baseline/actions)
 
-The public endpoint uses **HTTP on port 80**; HTTPS is not configured.
-Status below is based on the code and deployment checked on December 12, 2026
-(Eastern time). This milestone is still in progress.
-
-## 1. Deliverables and current status
-
-| Deliverable | Current status | Owner |
-|---|---|---|
-| Deploy the five application services to Kubernetes | Deployed on GKE; all five Deployments verified 1/1 ready | Mingjiao |
-| Demonstrate manual replica scaling | Completed: dataset-agent **1 → 3 → 1**, with commands, timestamps and readiness logs | Mingjiao |
-| GitHub deployment authentication and showcase QR | WIF provider, deploy identity and eight repository variables configured; QR generated. Actual GitHub OIDC exchange remains to be verified by the deployment workflow | Mingjiao / Tong |
-| Keep `/data` on the existing shared bucket | Mounted through GCS FUSE CSI: existing `runtime/` prefix → `/data`; [roundtrip evidence](docs/milestone5/gke-bucket-storage.json) | Mingjiao |
-| Unit/API integration tests and 70% API/backend coverage | CI enforces **70%** on backend, processor, dataset agent and runner (measured 94–100%); new service integration tests run the backend against the real Dataset Agent and Runner; [untested functions and modules](docs/UNTESTED.md) are listed with reasons and in every CI run | Tong |
-| Automatic deployment after merge to `main` | `deploy-gke` job in [CI](.github/workflows/ci.yml): after every check passes, a push to `main` builds the five images and rolls them out with GitHub OIDC. Takes effect once `milestone5` is merged into `main`; the first run verifies the OIDC exchange | Tong |
-| Automated retraining on new data or code | Vertex pipeline runs tuning and offline evaluation and registers passing candidates; scheduled checks require the workflow on the default branch | Ylesia |
-| Shadow testing, quality thresholds and model promotion | Both endpoints verified through GitHub Actions; the full 10-paper comparison and GKE promotion still need a live run | Hezi / Ylesia |
-| Application reads the current promoted model | GKE reads `AGENT1_UNIT_MODEL` from `approved-model`; the promotion workflow updates that ConfigMap | Ylesia / Hezi |
-| New frontend and deployment | React/nginx frontend deployed on GKE; frontend tests/build and stub-backed browser tests are in CI | Yilin |
-
-## 2. Kubernetes deployment
-
-| Resource | Configuration |
+| Milestone 5 requirement | Section |
 |---|---|
-| Google Cloud project | `paper2baseline` |
-| Cluster / zone | `paper2baseline-ms5` / `us-central1-a` |
-| Namespace | `paper2baseline` |
-| Worker | One `e2-standard-4` node |
-| Images | Five Linux AMD64 images in Artifact Registry; [tags and digests](docs/milestone5/gke-images.json) |
-| Public entry | Frontend LoadBalancer Service, port 80 → container port 8501 |
-| Internal services | Backend :8000, paper processor :8001, dataset agent :8003, runner :8002; all ClusterIP |
-| Current storage | `gs://paper2baseline-data-2026/runtime/` mounted at `/data` in all four data services; former PVC retained for rollback |
+| Prerequisites and setup instructions | [3](#3-prerequisites-and-setup) |
+| Usage details and examples | [4](#4-usage-and-examples) |
+| Deployment instructions; Kubernetes; scaling | [5](#5-deployment) |
+| CI/CD, 70% coverage, untested code | [5.2](#52-continuous-deployment), [6](#6-ci-and-testing) |
+| ML workflow, metrics and thresholds | [7](#7-ml-workflow) |
+| Known issues and limitations | [8](#8-known-issues-and-limitations) |
+
+## 1. Overview and architecture
+
+| Step in the app | What happens | Service |
+|---|---|---|
+| Read paper | Agent 1 splits each PDF into units, summarizes them with a fine-tuned Gemini model and writes a Paper Skill | Paper processor |
+| Check relevance | Agent 2 checks each paper against your goal | Backend |
+| Find or write code | Agent 3 recommends an existing repository or generates a codebase | Backend |
+| Prepare data | Agent 4 finds or generates a dataset for the run | Dataset agent |
+| Run in sandbox | Agent 4 runs the generated program as a non-root job | Runner |
+| Evaluate | Agent 4 checks the run's metrics and logs | Backend |
 
 ```mermaid
 flowchart LR
-    Browser --> LB[Public TCP LoadBalancer :80]
+    Browser --> LB[Public LoadBalancer :80]
     LB --> Frontend[React + nginx :8501]
     Frontend -->|/api/| Backend[Backend :8000]
     Backend --> Processor[Paper processor + Agent 1 :8001]
@@ -59,202 +43,274 @@ flowchart LR
     Processor --- Data
     Dataset --- Data
     Runner --- Data
+    Processor -.-> Vertex[Vertex AI: Gemini + tuned endpoint]
+    Backend -.-> Vertex
+    Dataset -.-> Vertex
 ```
 
-Agent 1 runs inside the paper-processor image; it is not a separate sixth
-container. Model-calling services use GKE Workload Identity. The frontend has no
-Google credentials, and the runner has a separate identity without model access.
+The five services run as separate containers. Agent 1 is a library inside the
+paper processor image, not a sixth container. Model calls use Vertex AI through
+GKE Workload Identity, with no key files. The frontend has no Google credentials,
+and the runner has its own identity without model access. API reference:
+[docs/API.md](docs/API.md).
 
-### Shared bucket storage
+## 2. Repository structure
 
-All four data services mount the existing
-`gs://paper2baseline-data-2026/runtime/` prefix at `/data` using the GKE Cloud
-Storage FUSE CSI driver. Existing uploads, Paper Skills, datasets, generated
-code and execution records are available through the same application paths.
-The mount does not include the bucket's separate training-data prefixes.
+```text
+frontend/          React app served by nginx; proxies /api/* to the backend
+backend/           FastAPI: Agents 2-4 and the /pipeline API
+paper_processor/   FastAPI wrapper that runs Agent 1 on uploaded PDFs
+agent1/            Agent 1 library: outline, unit summaries, Paper Skill
+dataset_agent/     FastAPI: prepares datasets for a run
+runner/            FastAPI: runs generated code in a sandbox
+finetune/          Labelling, tuning, evaluation, quality gate, shadow test
+pipeline/          Vertex AI retraining pipeline
+infra/             GKE deployment, image builds, scaling and verification
+e2e/               Browser end-to-end tests against a stub backend
+docs/              API, testing, ML workflow, setup and evidence
+.github/workflows/ CI/CD (ci.yml), retraining (retrain.yml), shadow test
+docker-compose.yml Local stack with all five services
+```
 
-The model-runtime identity and separate runner identity have Storage Object User
-file access on the `runtime/` managed folder only. The CSI sidecar also needs
-bucket metadata/object-list access; this does not grant object-content reads or
-writes outside `runtime/`. nginx has no bucket mount or storage permissions. Metadata/list caches are disabled for cross-service file handoffs;
-directory renames are enabled with a 10,000-object limit. On this flat bucket,
-directory renames are not atomic; the application reads completed artifacts after
-preparation returns. Generated programs run on local `/work`, not directly on FUSE.
+Each service has its own `pyproject.toml`, `uv.lock`, tests and Dockerfile.
 
-The previous PVC was empty when inspected and is retained for rollback. Existing
-bucket objects were not overwritten or deleted during the switch.
-[Existing-artifact checksum and bidirectional bucket checks](docs/milestone5/gke-bucket-storage.json).
+## 3. Prerequisites and setup
 
-### Inspect the existing deployment
+| Need | For |
+|---|---|
+| Docker Desktop with Compose v2 | Running the app locally |
+| [gcloud CLI](https://cloud.google.com/sdk/docs/install) and a Google account with access to project `paper2baseline` (Vertex AI) | Model calls, deployment |
+| [uv](https://docs.astral.sh/uv/) | Running tests and deployment tools |
+| `kubectl` and the GKE auth plugin | Inspecting or deploying the cluster |
 
-From the repository root, use an authorized Google Cloud account and installed
-`gcloud`, the GKE auth plugin, `kubectl` and `uv`:
+Run the whole app locally:
+
+```bash
+git clone https://github.com/YilinJiang7/ac215_Paper2Baseline.git
+cd ac215_Paper2Baseline
+gcloud auth application-default login
+gcloud auth application-default set-quota-project paper2baseline
+cp .env.example .env
+docker compose up --build -d --wait
+```
+
+The app is then at http://127.0.0.1:8501 and the backend's Swagger page at
+http://127.0.0.1:8000/docs. Stop it with `docker compose down`. Ports, settings
+and troubleshooting: [local setup guide](docs/LOCAL_SETUP.md). Tests:
+`cd backend && uv run pytest`, and the same for each service
+([testing guide](docs/TESTING.md)).
+
+## 4. Usage and examples
+
+### Web app
+
+1. Open **http://34.133.236.188**.
+2. Describe what you want to build and add one or more PDFs with selectable text.
+3. Select **Build baseline**. The six steps show live progress; open any step for
+   its details. A run takes about 6 minutes.
+4. When it finishes, download the generated code as a ZIP, or open **Recent** to
+   see your last five results in this browser.
+
+| Input | Progress (live on GKE) |
+|---|---|
+| ![Experiment goal and PDF upload](docs/images/frontend-ms5-input.png) | ![Live pipeline steps on the deployed app](docs/images/frontend-ms5-live-running.png) |
+| **Result (live on GKE)** | **Step details: Evaluate** |
+| ![Finished run on the deployed app](docs/images/frontend-ms5-live-result.png) | ![Evaluation verdict and metrics](docs/images/frontend-ms5-result.png) |
+
+The progress and result screenshots are from a live run on the deployed app on
+December 14, 2026: one 21-page paper, finished in 3 min 36 s. The input and
+Evaluate screenshots show the same interface with a recorded earlier run
+([run record](docs/validation/local-compose/result.json)).
+
+### API
+
+The public app proxies `/api/*` to the backend:
+
+```bash
+curl http://34.133.236.188/api/health    # {"status":"ok"}
+curl http://34.133.236.188/api/skills    # Paper Skills processed so far
+curl --max-time 900 -X POST http://34.133.236.188/api/pipeline \
+  -F "purpose=Implement the method from Section 4 as a runnable baseline" \
+  -F "files=@paper.pdf;type=application/pdf"
+```
+
+`/api/pipeline/stream` returns the same result with live progress events. All
+endpoints and response fields: [docs/API.md](docs/API.md).
+
+### Model token usage and cost
+
+Every model call writes one JSON line with its tokens and estimated cost in
+dollars. GKE sends it to Cloud Logging (filter `jsonPayload.event="llm_call"`);
+Agent 1 lines include `paper_id`, so you can add up one paper's cost. Measured
+on December 14, 2026: Agent 1 on a 21-page paper made 13 calls for **$0.038**.
+A full run on a new paper is about **$0.11** in model calls, up to about $0.23
+for runs with many code-generation rounds. Fields, queries and prices:
+[docs/COST_LOGGING.md](docs/COST_LOGGING.md).
+
+## 5. Deployment
+
+### 5.1 Kubernetes on GKE
+
+| Resource | Configuration |
+|---|---|
+| Project / cluster / zone | `paper2baseline` / `paper2baseline-ms5` / `us-central1-a` |
+| Namespace / node | `paper2baseline` / one `e2-standard-4` |
+| Images | Five Linux AMD64 images in Artifact Registry, tagged with the commit SHA |
+| Public entry | Frontend LoadBalancer Service, port 80 → container 8501 |
+| Internal services | Backend :8000, processor :8001, dataset agent :8003, runner :8002 (ClusterIP) |
+| Storage | `gs://paper2baseline-data-2026/runtime/` mounted at `/data` in the four data services (GCS FUSE CSI) |
+| Current model | ConfigMap `approved-model` (`AGENT1_UNIT_MODEL`), changed only by ML promotion |
+
+Storage permissions, the FUSE mount and first-time cluster creation are in the
+[operator guide](infra/README.md).
+
+### 5.2 Continuous deployment
+
+The `deploy-gke` job in [ci.yml](.github/workflows/ci.yml) deploys every merge
+to `main`:
+
+1. It starts only after **CI result** passes (all tests, lint and image builds).
+2. It signs in with GitHub OIDC and Workload Identity Federation as
+   `p2b-ms5-deployer`; there is no JSON key.
+3. It builds the five images, tags them with the commit SHA and pushes them to
+   Artifact Registry.
+4. It runs `infra/ms5.py deploy --app-only`, which updates Deployments, Services
+   and ConfigMaps and waits for every rollout.
+
+CD does not change the `approved-model` ConfigMap, storage, identities or nodes.
+Pull requests never get cloud access. A manual run with *deploy* ticked
+(**Actions → CI → Run workflow**) deploys `main` or `milestone5`, and running it
+on an earlier commit rolls back.
+<!-- TODO: add the link to the first successful deploy-gke run and its commit -->
+
+### 5.3 Manual deployment and inspection
 
 ```bash
 export KUBECONFIG="$PWD/infra/gke.kubeconfig"
 gcloud container clusters get-credentials paper2baseline-ms5 \
   --project=paper2baseline --zone=us-central1-a
-kubectl --context gke_paper2baseline_us-central1-a_paper2baseline-ms5 \
-  -n paper2baseline get deployments,pods,services
-curl --fail http://34.133.236.188/healthz
+uv run --project infra python infra/build_images.py
+uv run --project infra python infra/ms5.py deploy --app-only \
+  --context gke_paper2baseline_us-central1-a_paper2baseline-ms5
+kubectl -n paper2baseline get deployments,pods,services
 curl --fail http://34.133.236.188/api/health
 ```
 
-For image builds and application updates, follow the [operator guide](infra/README.md).
-Cluster creation is separate from application rollout; do not create a second
-cluster just to inspect the running application.
+### 5.4 Manual scaling: 1 → 3 → 1
 
-### Manual scaling: 1 → 3 → 1
-
-The completed demo increased dataset-agent replicas from one to three, then
-returned to one. Desired and ready counts matched at every recorded stage.
-[Terminal output and commands](docs/milestone5/gke-bucket-scaling.log) ·
-[Pod names, counts and timestamps](docs/milestone5/gke-bucket-scaling.json).
-
-To repeat the demo after connecting to the cluster:
+Dataset-agent replicas were scaled from one to three and back to one; desired
+and ready counts matched at every step
+([terminal log](docs/milestone5/gke-bucket-scaling.log),
+[pod names and timestamps](docs/milestone5/gke-bucket-scaling.json)).
 
 ```bash
 for replicas in 1 3 1; do
-  kubectl --context gke_paper2baseline_us-central1-a_paper2baseline-ms5 \
-    -n paper2baseline scale deployment/dataset-agent --replicas="$replicas"
-  kubectl --context gke_paper2baseline_us-central1-a_paper2baseline-ms5 \
-    -n paper2baseline rollout status deployment/dataset-agent --timeout=180s
-  kubectl --context gke_paper2baseline_us-central1-a_paper2baseline-ms5 \
-    -n paper2baseline get deployment/dataset-agent
+  kubectl -n paper2baseline scale deployment/dataset-agent --replicas="$replicas"
+  kubectl -n paper2baseline rollout status deployment/dataset-agent --timeout=180s
+  kubectl -n paper2baseline get deployment/dataset-agent
 done
 ```
 
-`infra/ms5.py scale` records JSON and terminal logs automatically. This demo
-scales pods on one node; it does not demonstrate node autoscaling, a load test or
-higher throughput. The deployment retains its single-node placement for the course demo;
-bucket storage does not establish that the stateful application can scale across nodes.
+`infra/ms5.py scale` runs the same demo and records the logs. More deployment
+evidence (service health, storage, model access, permissions):
+[cloud evidence](docs/milestone5/README.md).
 
-## 3. React frontend
+## 6. CI and testing
 
-Open **[http://34.133.236.188](http://34.133.236.188)**, enter an experiment goal,
-upload paper PDFs and select **Build baseline**. The page shows live stage
-progress, results and generated-code download. Step details can be opened during
-a run; Recent keeps the last five finished results in that browser.
-
-| Deployment setting | Value / behavior |
-|---|---|
-| Runtime | nginx serving a static React production build |
-| `BACKEND_URL` | `http://agent-backend:8000`, without a trailing slash |
-| `PORT` | `8501` inside the container |
-| Health endpoint | `/healthz` |
-| API routing | Browser uses same-origin `/api/*`; nginx proxies to the private backend |
-| Credentials / CORS | No frontend Google credentials; no separate backend CORS configuration needed |
-| Progress streaming | NDJSON; response buffering and caching disabled; backend heartbeat after 10 seconds without an event |
-| Proxy timeouts | Read/send inactivity timeouts of 3600 seconds |
-| Upload limit | `200m` (200 MiB for the entire multipart request) |
-
-Runs can take several minutes. Any added HTTP proxy or Ingress must preserve
-streaming, allow long requests and accept the upload size. The current GKE entry
-point is a TCP LoadBalancer Service, with no HTTP Ingress. `PIPELINE_TIMEOUT` is
-not used by this frontend. [Frontend source, tests and development guide](frontend/README.md).
-
-| Input | Progress | Result |
-|---|---|---|
-| ![Experiment goal and PDF upload](docs/images/frontend-ms5-input.png) | ![Live pipeline steps](docs/images/frontend-ms5-running.png) | ![Result and evaluation details](docs/images/frontend-ms5-result.png) |
-
-These screenshots are from the real React interface against a stub backend;
-they are not screenshots of a complete live GKE model-assisted run. Public
-HTTP/API checks passed, but a live GKE browser walkthrough has not yet been recorded.
-
-## 4. CI/CD
-
-[One GitHub Actions workflow](.github/workflows/ci.yml) tests every pull request
-and every push to `milestone5` or `main`, and deploys after a merge to `main`:
+[ci.yml](.github/workflows/ci.yml) runs on every pull request and every push to
+`milestone5` or `main`:
 
 ```text
-lint -> 6 Python test suites (coverage) -> build + health check of 5 images -> CI result -> deploy to GKE
-     -> frontend unit tests + build ----------------------------------------> CI result    (push to main)
-     -> browser end-to-end tests (stub backend) ----------------------------> CI result
-     -> service integration (backend + dataset agent + runner) -------------> CI result
-     -> deployment tooling tests -------------------------------------------> CI result
+lint ─► unit tests + coverage (6 suites) ─► build + health-check 5 images ─┐
+     ─► frontend unit tests + build ───────────────────────────────────────┤
+     ─► browser end-to-end tests (stub backend) ───────────────────────────┼─► CI result ─► deploy to GKE (main only)
+     ─► service integration (backend + dataset agent + runner) ────────────┤
+     ─► deployment tooling tests ──────────────────────────────────────────┘
 ```
 
-**Testing.** External model/provider calls are replaced by fakes, so tests need
-no Google credentials. Backend, processor, dataset agent and runner must keep
-**at least 70%** line coverage (measured 94–100%); Agent 1 and fine-tuning
-coverage are report-only. Each test job's summary shows the coverage table and
-the functions no test runs; [docs/UNTESTED.md](docs/UNTESTED.md) explains why
-they are untested. The integration job starts the real Dataset Agent and Code
-Runner servers and sends a `/pipeline` request through them: real HTTP calls,
-real dataset files on a shared folder, the generated program running in the
-Runner, and the evaluator reading its results; only model answers are scripted.
-Details: [Testing guide](docs/TESTING.md).
-
-**Deployment.** The `deploy-gke` job runs only after **CI result** passes, and
-only for a push to `main` (a merged pull request) or a manual run with *deploy*
-ticked on `main`/`milestone5`; pull requests never receive cloud access. It signs
-in through GitHub OIDC and Workload Identity Federation as
-`p2b-ms5-deployer` (no JSON key; [repository variables](docs/milestone5/github-deployment-variables.json)),
-builds and pushes the five images tagged with the commit SHA, and runs
-`infra/ms5.py deploy --app-only`, which updates Deployments, Services and
-ConfigMaps and waits for every rollout. The promoted model (`approved-model`
-ConfigMap), storage, identities and nodes are not changed by CI. When the ML
-quality gate becomes a workflow job, it is added to the deploy job's `needs`.
-
-Coverage/JUnit files are uploaded as `test-results-*` artifacts; browser
-screenshots and logs are in `e2e-artifacts`; the deploy job's summary records the
-deployed commit and the resulting Deployments.
-
-## 5. ML retraining and model promotion
-
-The [Vertex training pipeline](pipeline/pipeline.py) registers a tuned endpoint
-as a candidate only after it passes offline evaluation. The scheduled retraining
-check uses 25 eligible new uploads. The manual `shadow-check` mode in **Actions →
-Retrain** verifies both endpoints and evaluates the candidate after 10 eligible
-papers have been uploaded since candidate registration.
-
-The candidate is eligible for promotion when any of the four shadow metrics
-reaches its improvement threshold and all four at least match production.
-Promotion updates the GKE `approved-model` ConfigMap, waits for the
-`paper-processor` rollout and records the result in `current.json`.
-See the [ML workflow](docs/ML_WORKFLOW.md) for the registry contract, exact
-thresholds, deployment permissions and demo steps.
-
-Uploaded papers may be used for model training and shadow evaluation. Use
-papers you have permission to share.
-
-## 6. Validation and evidence
-
-| Check | Recorded result / evidence |
-|---|---|
-| Five services, internal routing and storage | Healthy services, nginx API proxy, shared-file checks, invalid-upload rejection and non-root runner execution on the bucket-backed deployment; [verification](docs/milestone5/gke-bucket-verification.json) |
-| Original bucket storage | Existing skill checksum and GCS ↔ all four service mounts; [roundtrip checks](docs/milestone5/gke-bucket-storage.json) |
-| Public endpoint | HTML, `/healthz`, `/api/health` and `/api/skills` returned HTTP 200; [record](docs/milestone5/gke-public-http.json) |
-| Replica scaling | Dataset-agent 1/1 → 3/3 → 1/1; [log](docs/milestone5/gke-bucket-scaling.log) |
-| Model serving | Foundation and tuned endpoint calls passed; [record](docs/milestone5/gke-model-access.json) |
-| Agent 1 in the deployed container | Synthetic PDF processed with structured resources and no missing units; [record](docs/milestone5/gke-paper-processing.json) |
-| Deployment identity | App rollout and permission-boundary checks; [log](docs/milestone5/gke-rbac-rollout.log), [permissions](docs/milestone5/gke-rbac-permissions.json) |
-
-To repeat infrastructure verification without paid model calls:
-
-```bash
-uv run --project infra python infra/ms5.py verify \
-  --context gke_paper2baseline_us-central1-a_paper2baseline-ms5 \
-  --out infra/evidence/gke
-uv run --project infra python -m unittest discover -s infra -p 'test_*.py' -v
-```
-
-Model/PDF smoke commands and their billing scope are in the
-[cloud evidence guide](docs/milestone5/README.md#reproduce-the-checks).
-Infrastructure checks and synthetic PDF processing do not establish a full cloud
-PDF-to-baseline run, model accuracy or reproduction of a paper's results.
-
-The service IP can change if the frontend Service is recreated; update the URL
-and QR afterward. The cluster uses one node and is not highly available.
-Running cloud resources continue to incur charges; follow the operator guide
-for cleanup after saving the required evidence.
-
-## 7. Milestone 5 team responsibilities
-
-| Member | Responsibility | Dependencies |
+| Suite | Line coverage | Required |
 |---|---|---|
-| Mingjiao Diao | Kubernetes deployment; replica scaling demo; GitHub deployment authentication; QR; keep `/data` on the existing bucket | Infrastructure handoff for CI/CD and frontend integration |
-| Tong Zhou | Raise CI coverage to 70%; document untested code; API integration tests; automatic deployment; merge to `main` | Deployment identity and cluster handoff from Mingjiao |
-| Ylesia Wu | Retraining triggers, new-data handling, evaluation and threshold checks; candidate model output; make the app read the current model | Owns candidate registration in `current.json`; uses the retraining service account |
-| Hezi Jiang | Shadow testing and model upgrade; confirm thresholds; consolidate the README | Agree on `current.json` with Ylesia; deployment and frontend sections from Mingjiao and Yilin |
-| Yilin Jiang | New frontend, frontend deployment and frontend README section | Coordinate deployment and recording with Mingjiao |
+| Backend | 97% | ≥ 70% |
+| Paper processor | 100% | ≥ 70% |
+| Dataset agent | 94% | ≥ 70% |
+| Runner | 94% | ≥ 70% |
+| Agent 1 / fine-tuning | 66% / 42% | Report only |
+
+Coverage is from the CI run of December 14, 2026. Model calls are replaced by
+fakes, so tests need no Google credentials. The integration job starts the real
+Dataset Agent and Runner and sends a `/pipeline` request through them; only the
+model answers are scripted. Untested functions and the reasons:
+[docs/UNTESTED.md](docs/UNTESTED.md). Running the tests: [docs/TESTING.md](docs/TESTING.md).
+
+## 7. ML workflow
+
+Agent 1 summarizes each unit of a paper with a fine-tuned `gemini-3.5-flash-lite`,
+trained on labels from `gemini-3.8-flash`. Retraining runs as a
+[Vertex AI pipeline](pipeline/pipeline.py):
+
+```text
+trigger ─► new data ─► units ─► teacher labels ─► tuning ─► evaluation ─► gate ─┬─► candidate ─► shadow test ─► production
+                                                                                └─► blocked: current model keeps serving
+```
+
+| Trigger | Condition |
+|---|---|
+| Code | A push that changes the unit prompt, outline or unit code, labelling, tuning or `dvc.lock` |
+| New data | Every 6 hours: at least 25 new uploaded papers since the production model was trained |
+| Manual | `workflow_dispatch` in **Actions → Retrain** |
+
+**Offline quality gate** on the fixed 61 test units. A model is registered as a
+candidate only if every check passes:
+
+| Check | Threshold | Production v1 |
+|---|---|---|
+| Output success rate | ≥ 0.95 | 1.00 |
+| Fact quotes found in the source | ≥ 0.75 | 0.80 |
+| Facts supported by the source (LLM judge) | ≥ 0.93 | 0.97 |
+| Summary faithfulness (judge, 1–5) | ≥ 4.5 | 4.88 |
+| Key detail coverage (judge, 1–5) / tag F1 | ≥ base model, same run | 3.97 / 0.51 |
+| Judge errors | = 0 | 0 |
+
+**Shadow test and promotion.** On the first 10 papers uploaded after
+registration, the candidate and production models summarize the same units.
+The candidate is promoted when at least one metric improves by its threshold and
+none is worse than production:
+
+| Metric | Minimum improvement |
+|---|---|
+| Summary faithfulness (1–5) | +0.2 |
+| Key detail coverage (1–5) | +0.2 |
+| Fact support rate | +5 percentage points |
+| Output success rate | +5 percentage points |
+
+Promotion updates `approved-model`, rolls out the paper processor and records the
+result in the model registry. Registry, data rules and demo steps:
+[docs/ML_WORKFLOW.md](docs/ML_WORKFLOW.md).
+
+## 8. Known issues and limitations
+
+- **HTTP only.** The public endpoint has no HTTPS; do not upload confidential papers.
+- **One node.** The cluster is not highly available. The scaling demo adds pod
+  replicas on that node; it does not show node autoscaling or higher throughput.
+- **The public IP can change** if the frontend Service is recreated; the URL and
+  QR code then need updating.
+- **Runs take minutes:** about 4–6 minutes for one paper, longer for several.
+- **Results are a baseline, not a reproduction.** Evaluation runs on prepared or
+  generated data, so metrics are not comparable with the paper's.
+- **Costs are estimates.** Token costs use list prices; the cluster costs roughly
+  $6–8 a day while running, whether or not it is used.
+- **Uploads become training data.** Uploaded papers may be used for retraining
+  and shadow tests; upload only papers you may share.
+- **Shadow test not yet run live.** The workflow is verified in GitHub Actions,
+  but it needs 10 new uploads after a candidate is registered.
+  <!-- TODO: confirm the shadow test and promotion status with Hezi -->
+
+## 9. Team contributions
+
+| Member | Milestone 5 responsibility |
+|---|---|
+| Mingjiao Diao | Kubernetes deployment, scaling demo, bucket storage, GitHub deployment identity, QR code |
+| Tong Zhou | CI coverage and integration tests, untested-code list, continuous deployment, merge to `main` |
+| Ylesia Wu | Retraining triggers, new data, evaluation and quality gate, candidate registration, model in GKE, cost logging, README |
+| Hezi Jiang | Shadow test, thresholds and model promotion |
+| Yilin Jiang | React frontend, its deployment and tests |
