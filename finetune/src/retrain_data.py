@@ -133,12 +133,24 @@ def check(min_new: int, registry_uri: str) -> dict:
     record = registry_state(registry_uri)
     new = find_new(record, list_uploads())
     pending = record.get("candidate")
+    # A rejected round has already tried the uploads through its training cutoff.
+    # Wait for a fresh batch before scheduling another attempt, while build still
+    # includes the previously unused uploads.
+    cutoff = max(
+        [record["production"]["trained_until"]]
+        + [entry["trained_until"] for entry in record.get("history", [])
+           if entry.get("status") == "rejected"],
+        key=datetime.fromisoformat,
+    )
+    if cutoff != record["production"]["trained_until"]:
+        since = datetime.fromisoformat(cutoff)
+        new = [paper for paper in new if datetime.fromisoformat(paper["created"]) > since]
     return {
         "new_papers": len(new),
         "min_new": min_new,
         "candidate_pending": bool(pending),
         "should_retrain": len(new) >= min_new and not pending,
-        "since": record["production"]["trained_until"],
+        "since": cutoff,
         "papers": [p["title"] for p in new],
     }
 

@@ -29,9 +29,9 @@ Status below is based on the code and deployment checked on December 12, 2026
 | Keep `/data` on the existing shared bucket | Mounted through GCS FUSE CSI: existing `runtime/` prefix → `/data`; [roundtrip evidence](docs/milestone5/gke-bucket-storage.json) | Mingjiao |
 | Unit/API integration tests and 70% API/backend coverage | CI enforces **70%** on backend, processor, dataset agent and runner (measured 94–100%); new service integration tests run the backend against the real Dataset Agent and Runner; [untested functions and modules](docs/UNTESTED.md) are listed with reasons and in every CI run | Tong |
 | Automatic deployment after merge to `main` | `deploy-gke` job in [CI](.github/workflows/ci.yml): after every check passes, a push to `main` builds the five images and rolls them out with GitHub OIDC. Takes effect once `milestone5` is merged into `main`; the first run verifies the OIDC exchange | Tong |
-| Automated retraining on new data or code | Pending integration: data preparation and tuning components exist; evaluation, triggers and candidate-model output still need wiring | Ylesia |
-| Shadow testing, quality thresholds and model promotion | Pending: define and document metrics/thresholds, test candidates and connect promotion to the application | Hezi / Ylesia |
-| Application reads the current promoted model | Pending: agree on `current.json` and implement runtime lookup; current deployment reads an endpoint from a ConfigMap | Ylesia / Hezi |
+| Automated retraining on new data or code | Vertex pipeline runs tuning and offline evaluation and registers passing candidates; scheduled checks require the workflow on the default branch | Ylesia |
+| Shadow testing, quality thresholds and model promotion | Both endpoints verified through GitHub Actions; the full 10-paper comparison and GKE promotion still need a live run | Hezi / Ylesia |
+| Application reads the current promoted model | GKE reads `AGENT1_UNIT_MODEL` from `approved-model`; the promotion workflow updates that ConfigMap | Ylesia / Hezi |
 | New frontend and deployment | React/nginx frontend deployed on GKE; frontend tests/build and stub-backed browser tests are in CI | Yilin |
 
 ## 2. Kubernetes deployment
@@ -202,30 +202,21 @@ deployed commit and the resulting Deployments.
 
 ## 5. ML retraining and model promotion
 
-The intended Milestone 5 workflow is:
+The [Vertex training pipeline](pipeline/pipeline.py) registers a tuned endpoint
+as a candidate only after it passes offline evaluation. The scheduled retraining
+check uses 25 eligible new uploads. The manual `shadow-check` mode in **Actions →
+Retrain** verifies both endpoints and evaluates the candidate after 10 eligible
+papers have been uploaded since candidate registration.
 
-1. New data or a code update triggers preprocessing and retraining.
-2. Evaluation produces candidate metrics and applies documented quality thresholds.
-3. Shadow testing compares the candidate with the current model.
-4. A passing candidate is promoted through an agreed `current.json` contract.
-5. The application reads the promoted model; failing candidates do not replace it.
+The candidate is eligible for promotion when any of the four shadow metrics
+reaches its improvement threshold and all four at least match production.
+Promotion updates the GKE `approved-model` ConfigMap, waits for the
+`paper-processor` rollout and records the result in `current.json`.
+See the [ML workflow](docs/ML_WORKFLOW.md) for the registry contract, exact
+thresholds, deployment permissions and demo steps.
 
-**Current implementation:** [the pipeline](pipeline/pipeline.py) contains data
-preparation, teacher-label generation, tuning-file construction and supervised
-tuning. Evaluation is not yet wired into that pipeline. Automated data/code
-triggers, candidate output, shadow testing, threshold-based promotion and
-`current.json` runtime lookup remain to be integrated. Ylesia and Hezi will agree
-on the file location, schema and update/read behavior; those details are not yet
-implemented in the deployed application. Final metrics and numeric thresholds
-must be documented with the evaluation results before this requirement is complete.
-
-The current GKE processor reads `AGENT1_UNIT_MODEL` from `approved-model`.
-The existing tuned summarizer was restored to
-`projects/959795059814/locations/us/endpoints/8538156390424772608`, using the same
-original model version and checkpoint. Real model calls and synthetic PDF
-processing passed. This confirms serving availability, not a new quality score
-or the planned retraining/promotion gate.
-[Model identity and recovery evidence](docs/milestone5/README.md#restored-agent-1-model-endpoint).
+Uploaded papers may be used for model training and shadow evaluation. Use
+papers you have permission to share.
 
 ## 6. Validation and evidence
 
@@ -264,6 +255,6 @@ for cleanup after saving the required evidence.
 |---|---|---|
 | Mingjiao Diao | Kubernetes deployment; replica scaling demo; GitHub deployment authentication; QR; keep `/data` on the existing bucket | Infrastructure handoff for CI/CD and frontend integration |
 | Tong Zhou | Raise CI coverage to 70%; document untested code; API integration tests; automatic deployment; merge to `main` | Deployment identity and cluster handoff from Mingjiao |
-| Ylesia Wu | Retraining triggers, new-data handling, evaluation and threshold checks; candidate model output; make the app read the current model | Agree on `current.json` with Hezi; use Mingjiao's GitHub/cloud identity setup |
+| Ylesia Wu | Retraining triggers, new-data handling, evaluation and threshold checks; candidate model output; make the app read the current model | Owns candidate registration in `current.json`; uses the retraining service account |
 | Hezi Jiang | Shadow testing and model upgrade; confirm thresholds; consolidate the README | Agree on `current.json` with Ylesia; deployment and frontend sections from Mingjiao and Yilin |
 | Yilin Jiang | New frontend, frontend deployment and frontend README section | Coordinate deployment and recording with Mingjiao |

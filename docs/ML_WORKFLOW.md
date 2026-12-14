@@ -20,7 +20,7 @@ trigger ─► new data ─► step 1 ─► teacher labels ─► tuning files 
 | Evaluation | `finetune/src/evaluate_step.py`, running `evaluate.py` and `judge_evaluation.py` |
 | Quality gate | `finetune/src/gate.py` |
 | Model record | `finetune/src/model_registry.py`, `gs://paper2baseline-data-2026/models/unit_summarizer/current.json` |
-| Shadow test and promotion | separate step (see [Candidate and promotion](#candidate-and-promotion)) |
+| Shadow test and promotion | `.github/workflows/shadow-deployment.yml` and `finetune/src/shadow_deployment.py` |
 
 ## Why retrain
 
@@ -41,7 +41,7 @@ unless something makes a new model worthwhile:
 |---|---|---|
 | Code | A push that changes `agent1/src/agent1/unit_prompt.py`, `outline.py`, `units.py`, `finetune/src/label_units.py`, `build_jsonl.py`, `tune.py` or `dvc.lock` | `main`, `milestone5` |
 | Data | Every 6 hours: at least **25** new papers since the production model was trained (`RETRAIN_EVERY`) | `main` (GitHub runs schedules from the default branch) |
-| Manual | `workflow_dispatch`: retrain now, report only, or evaluate an existing endpoint | `main` |
+| Manual | `workflow_dispatch`: retrain, report counts, evaluate an existing endpoint, or run `shadow-check` | GitHub must register the workflow on the default branch; dispatch can select `main` or `milestone5` |
 
 No retraining starts while a candidate is waiting for its shadow test, so a
 candidate is never replaced before it has been tested. 25 papers is roughly 275
@@ -107,26 +107,78 @@ checks this.
 
 ## Candidate and promotion
 
-A model that passes the gate becomes the **candidate** in `current.json`:
+The shared registry is
+`gs://paper2baseline-data-2026/models/unit_summarizer/current.json`.
+The retraining pipeline (Ylesia) registers a passing model only when `candidate`
+is empty. The shadow and promotion workflow (Hezi) records the decision,
+clears the candidate, and moves an outgoing production model or a rejected
+candidate to `history`. Registry writes use a GCS object-generation precondition.
+The initial production entry uses the restored v1 endpoint.
 
 ```json
 {
-  "production": {"endpoint": "...8538156390424772608", "trained_until": "2026-11-09T04:42:00+00:00",
-                 "dataset_uri": "gs://.../datasets/finetune-v1", "...": "..."},
-  "candidate": {"endpoint": "...", "tuning_job": "...", "trained_until": "...", "dataset_uri": "...",
-                "new_papers": ["..."], "evaluation": "gs://...", "gate": "gs://.../gate.json"},
+  "production": {
+    "endpoint": "projects/959795059814/locations/us/endpoints/8538156390424772608",
+    "trained_until": "2026-11-09T04:42:00+00:00",
+    "dataset_uri": "gs://paper2baseline-data-2026/datasets/finetune-v1",
+    "evaluation": "docs/hezi_test_evaluation_results.json",
+    "promoted_at": "2026-11-09T04:54:21+00:00"
+  },
+  "candidate": null,
   "history": []
 }
 ```
 
-The retraining pipeline only sets `candidate`, and only when it is empty. It
-never changes the deployed model. The shadow test then runs the candidate on the
-next papers users upload and compares it with the production model. If the
-candidate holds up, the shadow test promotes it: it updates `approved-model`,
-restarts `paper-processor` and moves the candidate to `production`. Writes to
-`current.json` use the object generation as a precondition, so two writers
-cannot overwrite each other. Because `pipeline_version()` includes the model,
-Paper Skills cached under the old model are rebuilt on their next request.
+A candidate entry includes `endpoint`, `trained_until`, `created_at`,
+`dataset_uri`, `new_papers`, `evaluation` and `gate`. The first 10 distinct,
+successfully processed PDFs uploaded after `candidate.created_at` form the
+shadow cohort. The workflow excludes the candidate's listed training papers
+and uses the same extracted units and production summarization code for both
+endpoints. Users continue to receive the production model's output during
+evaluation. The workflow stores each completed paper's scores in the candidate
+record so retries can resume the same cohort.
+
+| Metric | Minimum improvement |
+|---|---:|
+| Summary faithfulness (1–5) | +0.2 |
+| Key detail coverage (1–5) | +0.2 |
+| Fact support rate | +5 percentage points |
+| Output success rate | +5 percentage points |
+
+The candidate passes when any metric reaches its improvement threshold and all
+four metrics are at least as high as production. The source-only rubric in
+`eval_shadow_judge_v1.txt` scores units where both models returned an output.
+It evaluates extracted facts and summaries against the paper text. Output
+success uses all attempted units and averages the ten paper rates equally. An undefined metric
+blocks promotion. The workflow writes the completed comparison to
+`models/unit_summarizer/shadow/<run_id>/report.json` in the same bucket for
+both pass and fail results. The record for a promoted or rejected model
+includes the report URI.
+
+On a pass, the workflow updates `approved-model`, rolls out `paper-processor`,
+waits for readiness, and moves the candidate to `production`. A failed rollout
+triggers an attempt to restore the previous endpoint and roll it out again.
+A failed quality comparison records the rejection in history and clears the
+candidate. The next scheduled retraining attempt waits for 25 uploads newer
+than the rejected candidate's training cutoff. Because `pipeline_version()`
+includes the model, cached Paper Skills are rebuilt on their next request.
+
+The workflow runs every six hours on the default branch and can also be
+dispatched there. Set `GCP_SHADOW_SERVICE_ACCOUNT` in GitHub Actions to enable it.
+That identity needs Workload Identity Federation, read access to uploads and
+skill manifests, read/write access to the registry and report path, Vertex prediction access
+for both models and the judge/outline models, and GKE access. In the application
+namespace it needs get/patch on `configmap/approved-model` and get/patch and
+list/watch access to deployments for the `paper-processor` rollout.
+
+For an evaluation demo, run **Actions → Retrain → Run workflow** on
+`milestone5` with `mode=shadow-check`. It uses
+`GCP_RETRAIN_SERVICE_ACCOUNT`, checks both endpoints with synthetic input, and
+evaluates the cohort when 10 papers are available. This mode writes the shadow
+report and leaves the deployment endpoint and candidate decision untouched.
+The evaluation-only workflow has verified both live endpoints. A full live
+cohort comparison, the updated source-only rubric, and a production rollout
+still require cloud verification.
 
 ## Run it
 

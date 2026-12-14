@@ -8,6 +8,7 @@ import json
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
+from pathlib import Path
 
 from model_registry import REGISTRY_URI, _blob, load, now, save
 from retrain_data import UPLOADS_URI, list_uploads, select_new
@@ -21,6 +22,7 @@ MIN_IMPROVEMENTS = {
 }
 VARIANTS = ("production", "candidate")
 JUDGE_MODEL = "gemini-3.8-flash"
+RUBRIC_VERSION = "eval_shadow_judge_v1"
 
 
 def paper_scores(rows: list[dict]) -> dict:
@@ -90,10 +92,8 @@ def evaluate_paper(paper_id: str, models: dict) -> dict:
         rows = {}
         uid = unit["unit_id"]
         paired = all(uid in outputs[variant] for variant in VARIANTS)
-        # Use the existing source-grounded judge with an empty reference list
-        # because fresh uploads have no reviewed reference facts.
-        item = {"unit": unit, "gold": {"prompt": build_unit_prompt(unit, context),
-                                       "gold_output": {"facts": []}, "review": {}}}
+        item = {"unit": unit, "reference_kind": "source",
+                "gold": {"prompt": build_unit_prompt(unit, context)}}
         for variant in VARIANTS:
             row = {"success": uid in outputs[variant]}
             if paired:
@@ -147,6 +147,18 @@ def deploy(namespace: str, old: str, new: str, run_id: str) -> None:
         raise
 
 
+def save_report(uri: str, report: dict) -> None:
+    from google.api_core.exceptions import PreconditionFailed
+
+    blob = _blob(uri)
+    try:
+        blob.upload_from_string(json.dumps(report, indent=2) + "\n",
+                                content_type="application/json", if_generation_match=0)
+    except PreconditionFailed:
+        if json.loads(blob.download_as_text()) != report:
+            raise RuntimeError(f"A different shadow report already exists at {uri}") from None
+
+
 def run(registry: str, namespace: str, apply: bool) -> dict:
     record, generation = load(registry)
     if not record or not record.get("candidate"):
@@ -156,11 +168,15 @@ def run(registry: str, namespace: str, apply: bool) -> dict:
     models = {variant: record[variant]["endpoint"] for variant in VARIANTS}
     shadow = candidate.get("shadow")
     if shadow is None:
-        papers = select_new(list_uploads(), candidate["created_at"], set(), set())[:PAPER_COUNT]
+        papers = select_new(list_uploads(), candidate["created_at"],
+                            set(candidate.get("new_papers", [])), set())[:PAPER_COUNT]
         if len(papers) < PAPER_COUNT:
             return {"status": "waiting", "papers": len(papers), "required": PAPER_COUNT}
-        run_id = hashlib.sha256(json.dumps([models, candidate["created_at"]], sort_keys=True).encode()).hexdigest()[:24]
-        shadow = {"run_id": run_id, "paper_ids": [paper["paper_id"] for paper in papers], "scores": {}}
+        shadow = {"paper_ids": [paper["paper_id"] for paper in papers]}
+    if shadow.get("rubric") != RUBRIC_VERSION:
+        identity = [models, candidate["created_at"], shadow["paper_ids"], RUBRIC_VERSION]
+        run_id = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:24]
+        shadow = {**shadow, "run_id": run_id, "rubric": RUBRIC_VERSION, "scores": {}}
         candidate = {**candidate, "shadow": shadow}
         record = {**record, "candidate": candidate}
         generation = save(record, generation, registry)
@@ -171,18 +187,22 @@ def run(registry: str, namespace: str, apply: bool) -> dict:
             generation = save(record, generation, registry)
 
     decision = compare([shadow["scores"][paper_id] for paper_id in shadow["paper_ids"]])
-    report = {"status": "passed" if decision["passed"] else "rejected", "shadow": shadow, **decision}
+    report_uri = f"{registry.rsplit('/', 1)[0]}/shadow/{shadow['run_id']}/report.json"
+    report = {"status": "passed" if decision["passed"] else "rejected", "models": models,
+              "judge_model": JUDGE_MODEL, "shadow": shadow, **decision}
+    save_report(report_uri, report)
+    report = {**report, "report_uri": report_uri}
     if not apply:
         return report
 
     if decision["passed"]:
         deploy(namespace, models["production"], models["candidate"], shadow["run_id"])
-        production = {**candidate, "promoted_at": now(), "shadow_decision": decision}
+        production = {**candidate, "promoted_at": now(), "shadow_report": report_uri, "shadow_decision": decision}
         prior = {**record["production"], "status": "superseded"}
         report["status"] = "promoted"
     else:
         production = record["production"]
-        prior = {**candidate, "status": "rejected", "rejected_at": now(), "shadow_decision": decision}
+        prior = {**candidate, "status": "rejected", "rejected_at": now(), "shadow_report": report_uri, "shadow_decision": decision}
     save({**record, "production": production, "candidate": None,
           "history": [*record.get("history", []), prior]}, generation, registry)
     return report
@@ -221,8 +241,6 @@ def main() -> None:
         check_endpoints(args.registry)
     result = json.dumps(run(args.registry, args.namespace, args.apply), indent=2)
     if args.output:
-        from pathlib import Path
-
         Path(args.output).write_text(result + "\n")
     print(result)
 

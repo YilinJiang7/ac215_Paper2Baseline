@@ -66,8 +66,12 @@ Recovery records: [initial runtime failure](gke-model-access-before-recovery.jso
 ## Handoff
 
 - **Tong:** insert [the inactive deployment job fragment](../../infra/deploy-job.yml.example) after the actual unit/integration/ML-gate jobs. The identity and variables are ready. A real GitHub OIDC token exchange and automatic deployment still need verification when that workflow is integrated. The actual GKE permission test used Kubernetes impersonation, not a GitHub-issued OIDC token.
-- **Ylesia:** integrate retraining triggers, new data, evaluation/threshold checks and candidate-model output; implement the application's current-model lookup after agreeing on `current.json` with Hezi. GitHub/cloud identity setup is available for workflow integration.
-- **Hezi:** implement shadow testing and model upgrades, confirm quality thresholds, and consolidate the README with the deployment/frontend sections. Agree on the `current.json` location/schema and promotion behavior with Ylesia. The deployed application currently reads `approved-model`, not `current.json`; promotion/runtime integration is pending. The serving recovery reused the original evaluated weights.
+- **Ylesia:** owns retraining triggers, dataset preparation, offline evaluation
+  and registration of passing candidates in `current.json`.
+- **Hezi:** owns the 10-paper shadow evaluation, report and promotion decision.
+  Promotion updates `approved-model` and rolls out `paper-processor`. See the
+  [ML workflow](../ML_WORKFLOW.md#candidate-and-promotion) for the registry contract
+  and cloud validation status.
 - **Yilin:** the deployed build includes the React frontend from `milestone5`; retain `BACKEND_URL=http://agent-backend:8000`, port 8501 and `/healthz` in future image updates.
 - **Showcase:** use the live URL/QR, record the real interface workflow, and use the GKE scaling logs as cloud evidence. The public service address can change if the Service is recreated; regenerate the QR then.
 

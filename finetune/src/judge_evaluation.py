@@ -23,6 +23,7 @@ from evaluate import digest, json_lines, write_json
 
 PROMPT = Path(__file__).parent / "prompts/eval_judge_v1.txt"
 TEST_PROMPT = Path(__file__).parent / "prompts/eval_test_judge_v1.txt"
+SHADOW_PROMPT = Path(__file__).parent / "prompts/eval_shadow_judge_v1.txt"
 
 
 class FactCheck(BaseModel):
@@ -49,21 +50,23 @@ class Judgment(BaseModel):
 
 def payload(item: dict, prediction: dict) -> dict:
     candidate, _ = clean(UnitOutput.model_validate(prediction["output"]), item["unit"])
+    data = {"source_unit": item["unit"], "task_prompt": item["gold"]["prompt"],
+            "candidate": candidate.model_dump()}
+    if item.get("reference_kind") == "source":
+        return {**data, "reference_kind": "source"}
     gold = item["gold"]
     if item.get("reference_kind") == "teacher":
-        return {"source_unit": item["unit"], "task_prompt": gold["prompt"],
-                "candidate": candidate.model_dump(), "reference_kind": "teacher",
-                "teacher_reference_facts": gold["gold_output"]["facts"]}
-    return {"source_unit": item["unit"], "task_prompt": gold["prompt"],
-            "candidate": candidate.model_dump(), "human_checked_facts": gold["gold_output"]["facts"],
+        return {**data, "reference_kind": "teacher", "teacher_reference_facts": gold["gold_output"]["facts"]}
+    return {**data, "human_checked_facts": gold["gold_output"]["facts"],
             "human_review": gold["review"], "missing_details": gold.get("missing_details", [])}
 
 
 def request(model: str, data: dict) -> tuple[str | None, dict]:
+    prompt = {"teacher": TEST_PROMPT, "source": SHADOW_PROMPT}.get(data.get("reference_kind"), PROMPT)
     response = llm.client(llm.location_for(model)).models.generate_content(
         model=model, contents=json.dumps(data, ensure_ascii=False),
         config=types.GenerateContentConfig(
-            system_instruction=(TEST_PROMPT if data.get("reference_kind") == "teacher" else PROMPT).read_text(encoding="utf-8"), response_schema=Judgment,
+            system_instruction=prompt.read_text(encoding="utf-8"), response_schema=Judgment,
             response_mime_type="application/json", temperature=0,
             thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.HIGH),
         ),
