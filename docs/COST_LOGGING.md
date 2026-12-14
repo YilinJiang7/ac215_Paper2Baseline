@@ -66,11 +66,13 @@ In Logs Explorer, use the same filter. A log-based metric on
 
 ## Measured costs (December 14, 2026)
 
-| Run | Calls | Estimated cost |
-|---|---|---|
-| Agent 1 on `2006.14372v1` (21 pages): tags, 11 unit summaries on the tuned endpoint, metadata | 13 | $0.038 |
-| One backend call and one dataset-agent call with minimal prompts | 1 each | $0.0002 each |
-| Full run on a new paper, from 30 days of earlier backend and dataset-agent logs plus the Agent 1 run | ≈ 25 (up to ≈ 50) | ≈ $0.11 (up to ≈ $0.23) |
+| Run | Calls | Input tokens | Output tokens | Est. cost |
+|---|---|---|---|---|
+| Agent 1 on `2006.14372v1` (21 pages): tags, 11 unit summaries on the tuned endpoint, metadata | 13 | 26,543 | 6,053 + 138 thinking | $0.038 |
+| One backend call with a minimal prompt | 1 | 13 | 5 + 43 thinking | $0.00019 |
+| One dataset-agent call with a minimal prompt | 1 | 13 | 5 + 36 thinking | $0.00016 |
+| Full run on a new paper (typical), from 30 days of earlier backend and dataset-agent logs plus the Agent 1 run | ≈ 25 | ≈ 70,000 | ≈ 18,500 | ≈ $0.11 |
+| Full run on a new paper (many code-generation rounds) | ≈ 50 | ≈ 140,000 | ≈ 34,000 | ≈ $0.23 |
 
 The full-run figure excludes thinking tokens, which earlier log lines did not
 record, so the actual cost is somewhat higher. Agent 1 runs once per paper; a

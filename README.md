@@ -7,9 +7,9 @@ prepares data, runs the code in a sandbox and evaluates the result.
 
 **[Live application](http://34.133.236.188)** ·
 [Showcase QR](docs/milestone5/showcase-qr.png) ·
-<!-- TODO: add the video link --> Video ·
-<!-- TODO: add the blog post link --> Blog post ·
 [GitHub Actions](https://github.com/YilinJiang7/ac215_Paper2Baseline/actions)
+
+<!-- TODO: add to the links row above: [Video](URL) · [Blog post](URL) · -->
 
 | Milestone 5 requirement | Section |
 |---|---|
@@ -139,13 +139,20 @@ endpoints and response fields: [docs/API.md](docs/API.md).
 
 ### Model token usage and cost
 
-Every model call writes one JSON line with its tokens and estimated cost in
-dollars. GKE sends it to Cloud Logging (filter `jsonPayload.event="llm_call"`);
-Agent 1 lines include `paper_id`, so you can add up one paper's cost. Measured
-on December 14, 2026: Agent 1 on a 21-page paper made 13 calls for **$0.038**.
-A full run on a new paper is about **$0.11** in model calls, up to about $0.23
-for runs with many code-generation rounds. Fields, queries and prices:
-[docs/COST_LOGGING.md](docs/COST_LOGGING.md).
+Every model call writes one JSON line with its token counts (input, cached,
+output, thinking) and estimated cost in dollars. GKE sends it to Cloud Logging
+(filter `jsonPayload.event="llm_call"`); Agent 1 lines include `paper_id`, so
+one paper's tokens and cost can be added up. Measured on December 14, 2026:
+
+| Run | Calls | Input tokens | Output tokens | Est. cost |
+|---|---|---|---|---|
+| Agent 1 on one 21-page paper | 13 | 26,543 | 6,053 + 138 thinking | $0.038 |
+| Full run on a new paper (typical) | ≈ 25 | ≈ 70,000 | ≈ 18,500 | ≈ $0.11 |
+| Full run on a new paper (many code rounds) | ≈ 50 | ≈ 140,000 | ≈ 34,000 | ≈ $0.23 |
+
+Full-run figures add the Agent 1 run to 30 days of earlier backend and
+dataset-agent logs, which did not record thinking tokens, so actual usage is
+somewhat higher. Fields, queries and prices: [docs/COST_LOGGING.md](docs/COST_LOGGING.md).
 
 ## 5. Deployment
 
@@ -304,13 +311,3 @@ result in the model registry. Registry, data rules and demo steps:
 - **Shadow test not yet run live.** The workflow is verified in GitHub Actions,
   but it needs 10 new uploads after a candidate is registered.
   <!-- TODO: confirm the shadow test and promotion status with Hezi -->
-
-## 9. Team contributions
-
-| Member | Milestone 5 responsibility |
-|---|---|
-| Mingjiao Diao | Kubernetes deployment, scaling demo, bucket storage, GitHub deployment identity, QR code |
-| Tong Zhou | CI coverage and integration tests, untested-code list, continuous deployment, merge to `main` |
-| Ylesia Wu | Retraining triggers, new data, evaluation and quality gate, candidate registration, model in GKE, cost logging, README |
-| Hezi Jiang | Shadow test, thresholds and model promotion |
-| Yilin Jiang | React frontend, its deployment and tests |
