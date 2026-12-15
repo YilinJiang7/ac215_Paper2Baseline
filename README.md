@@ -317,5 +317,3 @@ for the selection rules and registry updates.
   $6–8 a day while running, whether or not it is used.
 - **Uploads become training data.** Uploaded papers may be used for retraining
   and shadow tests; upload only papers you may share.
-- **Model promotion.** The live run verified rejection. We have yet to verify
-  a passing candidate's rollout to production or a rollback after a failed rollout.
