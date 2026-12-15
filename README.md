@@ -7,10 +7,9 @@ prepares data, runs the code in a sandbox and evaluates the result.
 
 **[Live application](http://34.133.236.188)** ·
 [Video](https://youtu.be/QAmP7VJcDZw) ·
+[Blog post](https://harvard-iacs.github.io/AC215-Projects/projects/ac215-fall-2026/paper2baseline/) ·
 [Showcase QR](docs/milestone5/showcase-qr.png) ·
 [GitHub Actions](https://github.com/YilinJiang7/ac215_Paper2Baseline/actions)
-
-<!-- TODO: add to the links row above once the blog is published: [Blog post](URL) · -->
 
 | Milestone 5 requirement | Section |
 |---|---|
@@ -189,7 +188,10 @@ CD does not change the `approved-model` ConfigMap, storage, identities or nodes.
 Pull requests never get cloud access. A manual run with *deploy* ticked
 (**Actions → CI → Run workflow**) deploys `main` or `milestone5`, and running it
 on an earlier commit rolls back.
-<!-- TODO: add the link to the first successful deploy-gke run and its commit -->
+
+On December 15, 2026, merging [`d193857`](https://github.com/YilinJiang7/ac215_Paper2Baseline/commit/d1938579d7c6fa24ffc61136e7852a985904f538)
+into `main` triggered a [successful GKE deployment](https://github.com/YilinJiang7/ac215_Paper2Baseline/actions/runs/49598795687).
+All five services ran images tagged with that commit.
 
 ### 5.3 Manual deployment and inspection
 
@@ -264,7 +266,7 @@ trigger ─► new data ─► units ─► teacher labels ─► tuning ─► 
 | Trigger | Condition |
 |---|---|
 | Code | A push that changes the unit prompt, outline or unit code, labelling, tuning or `dvc.lock` |
-| New data | Every 6 hours: at least 25 new uploaded papers since the production model was trained |
+| New data | Every six hours, check for 25 eligible papers uploaded since the latest training cutoff across the production model and rejected candidates |
 | Manual | `workflow_dispatch` in **Actions → Retrain** |
 
 **Offline quality gate** on the fixed 61 test units. A model is registered as a
@@ -279,21 +281,27 @@ candidate only if every check passes:
 | Key detail coverage (judge, 1–5) / tag F1 | ≥ base model, same run | 3.97 / 0.51 |
 | Judge errors | = 0 | 0 |
 
-**Shadow test and promotion.** On the first 10 papers uploaded after
-registration, the candidate and production models summarize the same units.
-The candidate is promoted when at least one metric improves by its threshold and
-none is worse than production:
+**Shadow test and promotion.** The candidate and production models summarize
+the same units from the first 10 eligible papers uploaded after registration.
+To replace the production model, the candidate must meet at least one
+improvement threshold without scoring lower on any metric.
 
-| Metric | Minimum improvement |
-|---|---|
-| Summary faithfulness (1–5) | +0.2 |
-| Key detail coverage (1–5) | +0.2 |
-| Fact support rate | +5 percentage points |
-| Output success rate | +5 percentage points |
+| Metric | Minimum improvement | Production | Candidate |
+|---|---:|---:|---:|
+| Summary faithfulness (1–5) | +0.2 | 4.92 | 4.76 |
+| Key detail coverage (1–5) | +0.2 | 4.63 | 4.78 |
+| Fact support rate | +5 percentage points | 100% | 98.24% |
+| Output success rate | +5 percentage points | 100% | 100% |
 
-Promotion updates `approved-model`, rolls out the paper processor and records the
-result in the model registry. Registry, data rules and demo steps:
-[docs/ML_WORKFLOW.md](docs/ML_WORKFLOW.md).
+**December 15, 2026 result.** The candidate passed offline evaluation but
+scored lower on faithfulness and fact support in the 10-paper comparison above.
+The team manually triggered [Shadow deployment](https://github.com/YilinJiang7/ac215_Paper2Baseline/actions/runs/49668392231).
+The workflow automatically recorded the rejection in `history`, cleared
+`candidate` and kept the production model serving users.
+
+When a candidate passes, the workflow updates `approved-model` and rolls out
+`paper-processor`. See the [ML workflow guide](docs/ML_WORKFLOW.md#candidate-and-promotion)
+for the selection rules and registry updates.
 
 ## 8. Known issues and limitations
 
@@ -309,6 +317,5 @@ result in the model registry. Registry, data rules and demo steps:
   $6–8 a day while running, whether or not it is used.
 - **Uploads become training data.** Uploaded papers may be used for retraining
   and shadow tests; upload only papers you may share.
-- **Shadow test not yet run live.** The workflow is verified in GitHub Actions,
-  but it needs 10 new uploads after a candidate is registered.
-  <!-- TODO: confirm the shadow test and promotion status with Hezi -->
+- **Model promotion.** The live run verified rejection. We have yet to verify
+  a passing candidate's rollout to production or a rollback after a failed rollout.

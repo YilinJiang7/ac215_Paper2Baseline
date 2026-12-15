@@ -40,7 +40,7 @@ unless something makes a new model worthwhile:
 | Trigger | Condition | Runs on |
 |---|---|---|
 | Code | A push that changes `agent1/src/agent1/unit_prompt.py`, `outline.py`, `units.py`, `finetune/src/label_units.py`, `build_jsonl.py`, `tune.py` or `dvc.lock` | `main`, `milestone5` |
-| Data | Every 6 hours: at least **25** new papers since the production model was trained (`RETRAIN_EVERY`) | `main` (GitHub runs schedules from the default branch) |
+| Data | Every six hours, check for **25** eligible papers (`RETRAIN_EVERY`) uploaded after the latest `trained_until` across production and rejected candidates | `main` (the default branch) |
 | Manual | `workflow_dispatch`: retrain, report counts, evaluate an existing endpoint, or run `shadow-check` | GitHub must register the workflow on the default branch; dispatch can select `main` or `milestone5` |
 
 No retraining starts while a candidate is waiting for its shadow test, so a
@@ -113,7 +113,7 @@ The retraining pipeline (Ylesia) registers a passing model only when `candidate`
 is empty. The shadow and promotion workflow (Hezi) records the decision,
 clears the candidate, and moves an outgoing production model or a rejected
 candidate to `history`. Registry writes use a GCS object-generation precondition.
-The initial production entry uses the restored v1 endpoint.
+The example below shows the initial registry before any candidate decisions.
 
 ```json
 {
@@ -171,14 +171,25 @@ for both models and the judge/outline models, and GKE access. In the application
 namespace it needs get/patch on `configmap/approved-model` and get/patch and
 list/watch access to deployments for the `paper-processor` rollout.
 
-For an evaluation demo, run **Actions → Retrain → Run workflow** on
-`milestone5` with `mode=shadow-check`. It uses
+With a pending candidate, run **Actions → Retrain → Run workflow** on
+`main` or `milestone5` with `mode=shadow-check` for an evaluation only. It uses
 `GCP_RETRAIN_SERVICE_ACCOUNT`, checks both endpoints with synthetic input, and
 evaluates the cohort when 10 papers are available. This mode writes the shadow
 report and leaves the deployment endpoint and candidate decision untouched.
-The evaluation-only workflow has verified both live endpoints. A full live
-cohort comparison, the updated source-only rubric, and a production rollout
-still require cloud verification.
+
+To apply the decision, run **Actions → Shadow deployment → Run workflow** on
+`main` or wait for the scheduled run. The workflow reuses saved scores for
+the same cohort and rubric. It runs `shadow_deployment.py --apply` only after
+the comparison returns `passed` or `rejected`.
+
+### Live verification on December 15, 2026
+
+The [manually triggered run](https://github.com/YilinJiang7/ac215_Paper2Baseline/actions/runs/49668392231)
+used the saved scores for 10 papers under the source-only rubric.
+The candidate scored lower on summary faithfulness and fact support
+([full comparison](../README.md#7-ml-workflow)). The workflow recorded
+`rejected` in `history`, set `candidate` to `null` and kept the production
+endpoint unchanged. The next scheduled training check can now proceed.
 
 ## Run it
 
@@ -221,5 +232,5 @@ inference and 120 judge calls. An evaluate-only run costs only the evaluation.
 - The test set is small (61 units, 6 papers in three fields). It cannot show
   how a model does on fields it does not cover. The shadow test on real uploads
   partly covers that gap.
-- GitHub runs the data trigger only from `main`. Until then, the code trigger
-  and manual runs from `pipeline/` are available.
+- The December 15 run verified the rejection path. It did not exercise the
+  scheduled trigger, a production rollout or a rollback.
