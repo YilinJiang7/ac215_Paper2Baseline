@@ -6,10 +6,11 @@ papers, checks they fit your goal, finds or writes a baseline implementation,
 prepares data, runs the code in a sandbox and evaluates the result.
 
 **[Live application](http://34.133.236.188)** ·
+[Video](https://youtu.be/QAmP7VJcDZw) ·
 [Showcase QR](docs/milestone5/showcase-qr.png) ·
 [GitHub Actions](https://github.com/YilinJiang7/ac215_Paper2Baseline/actions)
 
-<!-- TODO: add to the links row above: [Video](URL) · [Blog post](URL) · -->
+<!-- TODO: add to the links row above once the blog is published: [Blog post](URL) · -->
 
 | Milestone 5 requirement | Section |
 |---|---|
