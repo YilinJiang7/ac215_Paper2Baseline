@@ -1,0 +1,72 @@
+---
+title: "Paper2Baseline"
+subtitle: "Screens research papers and turns the relevant ones into baseline code that has already been run"
+description: "A literature search returns many papers, few of them fit the research question, and most come without code. Paper2Baseline takes a set of paper PDFs and a research goal. It identifies the relevant papers, finds the official repository or writes the code, runs it in a sandbox and checks the result."
+author:
+  - name: Mingjiao Diao
+  - name: Hezi Jiang
+  - name: Yilin Jiang
+  - name: Ylesia Wu
+  - name: Tong Zhou
+categories: [LLM, Fine-tuning, Kubernetes]
+image: cover.jpg
+image-alt: "Paper2Baseline cover: the headline 'From a research paper to code that has already run' on grid paper, above a row of six finished steps from Read paper to Evaluate."
+other-links:
+  - text: Code on GitHub
+    icon: github
+    href: https://github.com/YilinJiang7/ac215_Paper2Baseline
+  - text: Demo video
+    icon: play-btn
+    href: https://youtu.be/QAmP7VJcDZw
+css: paper2baseline.css
+---
+
+## Problem
+
+::: {.lead}
+A researcher who wants to build on recent machine learning work faces two slow steps.
+:::
+
+The first is choosing the papers. A keyword search can return dozens of papers, and only a few of them fit a specific research question. Finding them means reading many abstracts and method sections.
+
+The second is getting a method to run. Building on a paper usually starts with a baseline, which is working code that runs the method and produces a sensible result. That code is often missing. A [2025 study](https://arxiv.org/abs/2504.17192) of three major conferences in 2024 found a GitHub link in the abstracts of only 19.5% of accepted papers. Implementing a method by hand can take days. A chatbot can write the code in a minute, but that code has never been executed.
+
+## Solution
+
+Paper2Baseline handles both steps. A user uploads one or more papers as PDFs and describes the research goal in a few sentences. The system organizes each paper into a structured Paper Skill, so that its AI agents can retrieve only the sections they need. It then judges which papers are relevant to the goal before any code is generated.
+
+For the relevant papers, the system produces a baseline and runs it before returning it. If an official repository exists on GitHub, the user receives a link to it. Otherwise the user receives a ZIP file of new code that has been reviewed against the paper, executed in a sandbox and evaluated. A run with one paper takes about six minutes.
+
+![The start screen with a research goal, an uploaded paper and the option to add more.](app-input.png){fig-alt="Screenshot of the Paper2Baseline web app. The heading reads 'Upload a paper. Get code that runs.' A box holds a goal written in a few sentences and one attached PDF, with an Add another PDF button and a Build baseline button. Below it, six steps are previewed: Read paper, Check relevance, Find or write code, Prepare data, Run in sandbox, Evaluate."}
+
+::: {.p2b-try}
+The app is available at <http://34.133.236.188/>.
+:::
+
+## Technical approach
+
+![The six steps of a run and the container each one runs in.](pipeline.png){fig-alt="Flow diagram. Input: one or more paper PDFs and a few sentences about the research goal. Six steps follow: Read paper, Check relevance, Find or write code, Prepare data, Run in sandbox, Evaluate. A dotted arrow labelled 'one automatic repair' goes from Evaluate back to Find or write code. Output: a link to the official repository, or a ZIP of code that has run."}
+
+**Reading the papers.** A small Gemini model, fine-tuned on Vertex AI, summarizes each section of a paper into a list of facts, which are grouped by topic to form the Paper Skill. The training set consists of 30 machine learning papers with official code, divided into 329 sections, and entire papers were held out for testing. Because language models sometimes invent details, every fact must include a quote from the paper. A text match then discards any fact whose quote cannot be found in the source.
+
+**Screening and finding code.** A model reads the Paper Skills and labels each paper as relevant, partially relevant or not relevant. If no paper is relevant, the run stops. Otherwise the system searches GitHub for an official repository. When none is found, one model writes the code from the selected sections and a second model reviews it against the extracted facts, with up to two rounds of revision.
+
+**Running the code.** A data step prepares a small dataset, either a sample from Hugging Face or generated data. The code then runs in the sandbox, a separate container with a time limit.
+
+**Evaluating the result.** The evaluator checks that the program finished, that it reported metrics, and that those metrics beat a trivial baseline and are plausible. When a check fails, the code returns to the writer for one automatic repair and runs again. A result that still fails is shown to the user as a warning.
+
+The application consists of five containers deployed on Google Kubernetes Engine (GKE), where each service can be scaled separately as demand changes. These are a React frontend, a FastAPI backend that coordinates the steps, the paper reader, the data service and the runner. The runner is the only one that executes model-written code, which is why it holds no cloud credentials. On every pull request, GitHub Actions lints the code, runs the tests and browser checks, and builds all five images. The training data is versioned with DVC, and a Vertex AI pipeline can rebuild it and rerun the fine-tuning.
+
+![](architecture.png){fig-alt="Architecture diagram. A user's browser reaches the frontend, a React site served by nginx. The frontend calls the FastAPI backend, which coordinates the run and calls three services: the paper reader, the data service and the runner, which holds no cloud credentials. All five containers run on Google Kubernetes Engine. Model calls go to Vertex AI, which hosts the fine-tuned Gemini model, other Gemini models and the training pipeline. GitHub Actions runs lint, tests, browser checks and image builds on every pull request. DVC versions the training data."}
+
+## Impact
+
+Paper2Baseline shortens both slow steps, so students and researchers can begin experimenting with a method on the day they find it. Unlike a general AI coding assistant, it screens the papers first, grounds the code in quoted facts and returns only code that it has executed.
+
+Every result comes with a record of how it was produced, including the relevance decision for each paper, the extracted facts with their quotes, the reviewer's comments, the execution log and the evaluator's verdict.
+
+Runs are small and often use generated data, so their metrics are marked as not comparable with the results reported in the paper. The full pipeline has so far been run on a small number of papers, and the next step is a larger evaluation of how often the first generated version runs and how often the evaluator agrees with a human reviewer.
+
+## Acknowledgments
+
+We thank Pavlos Protopapas and the AC215 teaching staff. The paper list was built from the [Papers with Code archive](https://huggingface.co/datasets/pwc-archive/links-between-paper-and-code).
