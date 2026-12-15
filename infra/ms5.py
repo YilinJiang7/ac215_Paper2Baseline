@@ -261,7 +261,7 @@ def deploy(cfg, context, local=False, app_only=False):
     if app_only:
         # CI cannot mutate cluster nodes, identities, storage, or the promoted model.
         resources = [r for r in resources if r["kind"] in ("Deployment", "Service", "ConfigMap")]
-    run(kcmd(context, "apply", "--server-side", "--field-manager=p2b-ms5-deploy", "-f", "-"),
+    run(kcmd(context, "apply", "--server-side", "--field-manager=p2b-ms5-deploy", "--force-conflicts", "-f", "-"),
         input_text=yaml.safe_dump_all(resources, sort_keys=False))
     for service in SERVICES:
         run(kcmd(context, "-n", ns, "rollout", "status", f"deployment/{service}", "--timeout=600s"))
