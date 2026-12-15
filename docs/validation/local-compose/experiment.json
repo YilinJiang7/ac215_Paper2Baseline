@@ -1,0 +1,12 @@
+{
+  "frontend_url": "http://127.0.0.1:8502/",
+  "submitted_at": "2026-12-02T04:31:31.943Z",
+  "paper": {
+    "filename": "AdOGD_2608.03546.pdf",
+    "arxiv_id": "2608.03546",
+    "paper_id": "76956e5107a5",
+    "sha256": "76956e5107a53ddad84366c6907a497e1bfb9c52630aa660636e315854633aa9"
+  },
+  "purpose": "Implement adaptive optimal gradient descent (AdOGD) from Section 4 of the uploaded paper using NumPy, including Equation (36). Create a new runnable implementation for this experiment.\n\nTrain binary logistic regression on CPU with full-batch gradients and L2 regularization 0.01. Compare AdOGD with ordinary gradient descent on identical data and initialization.\n\nRead train.csv and test.csv from P2B_DATA_DIR. Expect numeric columns x1, x2, x3, x4 and a binary label column. Validate the schema; never substitute bundled sample data. Standardize using training-set statistics only.\n\nUse seed 42 and 500 iterations. Handle zero gradient differences safely and document initialization and numerical safeguards.\n\nProvide main.py and write actual computed metrics to metrics.json: initial_loss, final_loss, test_accuracy, baseline_accuracy, gd_final_loss, gd_test_accuracy, runtime_seconds. Treat this as a small-scale method validation, not a full reproduction.",
+  "execution_mode": "real browser upload and Generate; local five-service Compose; Vertex AI inference"
+}

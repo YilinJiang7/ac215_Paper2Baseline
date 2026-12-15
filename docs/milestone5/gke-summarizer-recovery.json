@@ -1,0 +1,29 @@
+{
+  "started_at": "2026-12-13T02:20:50.852487+00:00",
+  "model": "projects/959795059814/locations/us/models/1610107235529129984@1",
+  "checkpoint_id": "2",
+  "training_job_id": "6959540267426775040",
+  "purpose": "Restore the original evaluated model; no model promotion or retraining",
+  "create_operation": "projects/959795059814/locations/us/endpoints/8538156390424772608/operations/3510161695962038272",
+  "endpoint": "projects/959795059814/locations/us/endpoints/8538156390424772608",
+  "deploy_request": {
+    "deployedModel": {
+      "model": "projects/959795059814/locations/us/models/1610107235529129984@1",
+      "displayName": "paper2baseline-ms5-summarizer",
+      "checkpointId": "2"
+    },
+    "trafficSplit": {
+      "0": 100
+    }
+  },
+  "deploy_operation": "projects/959795059814/locations/us/endpoints/8538156390424772608/operations/1686434233217712128",
+  "deploy_result": {
+    "@type": "type.googleapis.com/google.cloud.aiplatform.v1.DeployModelResponse",
+    "deployedModel": {
+      "id": "5110072649065693184"
+    }
+  },
+  "completed_at": "2026-12-13T02:23:24.145324+00:00",
+  "status": "verified: runtime prediction and synthetic PDF processing passed",
+  "verified_at": "2026-12-13T02:27:55.724506+00:00"
+}

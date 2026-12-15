@@ -1,0 +1,24 @@
+{
+  "name": "projects/959795059814/locations/us/endpoints/8538156390424772608",
+  "displayName": "paper2baseline-ms5-summarizer",
+  "createTime": "2026-12-13T02:23:12.469121Z",
+  "deployedModels": [
+    {
+      "id": "5110072649065693184",
+      "model": "projects/959795059814/locations/us/models/1610107235529129984",
+      "displayName": "paper2baseline-ms5-summarizer",
+      "createTime": "2026-12-13T02:23:13.073325Z",
+      "disableContainerLogging": true,
+      "modelVersionId": "1",
+      "checkpointId": "2"
+    }
+  ],
+  "trafficSplit": {
+    "5110072649065693184": 100
+  },
+  "labels": {
+    "application": "paper2baseline",
+    "milestone": "5",
+    "purpose": "summarizer-recovery"
+  }
+}

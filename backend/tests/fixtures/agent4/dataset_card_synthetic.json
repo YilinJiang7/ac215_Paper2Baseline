@@ -1,0 +1,115 @@
+{
+  "schema_version": "dataset_card_v1",
+  "run_id": "text_clf",
+  "dataset_id": "20261201T000340-3838bb",
+  "mode": "synthetic",
+  "source": "generated",
+  "repo_id": "",
+  "config": null,
+  "column_mapping": {},
+  "files": [
+    {
+      "path": "train.csv",
+      "format": "csv",
+      "split": "train",
+      "rows": 500,
+      "bytes": 23929,
+      "columns": [
+        "text",
+        "label"
+      ],
+      "label_stats": {
+        "label": {
+          "kind": "classes",
+          "counts": {
+            "0": 261,
+            "1": 239
+          }
+        }
+      }
+    },
+    {
+      "path": "test.csv",
+      "format": "csv",
+      "split": "test",
+      "rows": 500,
+      "bytes": 24045,
+      "columns": [
+        "text",
+        "label"
+      ],
+      "label_stats": {
+        "label": {
+          "kind": "classes",
+          "counts": {
+            "0": 247,
+            "1": 253
+          }
+        }
+      }
+    }
+  ],
+  "requirement": {
+    "needs_data": true,
+    "task": "text classification",
+    "dataset_name": "IMDb",
+    "files": [
+      {
+        "path": "train.csv",
+        "format": "csv",
+        "split": "train",
+        "columns": [
+          {
+            "name": "text",
+            "type": "text",
+            "role": "feature",
+            "classes": null,
+            "shape": null
+          },
+          {
+            "name": "label",
+            "type": "int",
+            "role": "label",
+            "classes": null,
+            "shape": null
+          }
+        ]
+      },
+      {
+        "path": "test.csv",
+        "format": "csv",
+        "split": "test",
+        "columns": [
+          {
+            "name": "text",
+            "type": "text",
+            "role": "feature",
+            "classes": null,
+            "shape": null
+          },
+          {
+            "name": "label",
+            "type": "int",
+            "role": "label",
+            "classes": null,
+            "shape": null
+          }
+        ]
+      }
+    ],
+    "notes": "",
+    "source": "request"
+  },
+  "caps": {
+    "max_rows": 2000,
+    "scan_rows": 20000,
+    "synthetic_rows": 500,
+    "max_bytes": 52428800
+  },
+  "seed": 0,
+  "notes": [
+    "synthetic data was requested",
+    "generated data: scores on it cannot be compared with the paper's results"
+  ],
+  "created_at": "2026-12-01T00:03:40.990653+00:00"
+}

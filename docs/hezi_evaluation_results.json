@@ -1,0 +1,174 @@
+{
+  "evaluation": "gold-12-v1",
+  "unit_count": 12,
+  "base_model": "gemini-3.5-flash-lite",
+  "tuned_model": "projects/959795059814/locations/us/endpoints/9195822673509220352",
+  "inputs_sha256": "64b378239152bbb9b20fe8a24b7211004282c218a40cc473dec9dd7a6672df54",
+  "git_commit": "f6347b17417aa957ef65f2a221f709738be2cbac",
+  "git_dirty": true,
+  "deterministic": {
+    "all_attempts": {
+      "base": {
+        "attempts": 12,
+        "successes": 12,
+        "success_rate": 1.0,
+        "request_errors": 0,
+        "invalid_outputs": 0,
+        "schema_valid_rate_on_responses": 1.0,
+        "fact_quotes_valid": 72,
+        "facts_total": 76,
+        "fact_quote_valid_rate": 0.9473684210526315,
+        "tag_quote_valid_rate": 0.9166666666666666,
+        "tag_tp": 15,
+        "tag_fp": 6,
+        "tag_fn": 16,
+        "tag_precision_micro": 0.7142857142857143,
+        "tag_recall_micro": 0.4838709677419355,
+        "tag_f1_micro": 0.5769230769230769,
+        "mean_success_latency_seconds": 2.8376916666666663,
+        "mean_summary_words": 107.25
+      },
+      "tuned": {
+        "attempts": 12,
+        "successes": 12,
+        "success_rate": 1.0,
+        "request_errors": 0,
+        "invalid_outputs": 0,
+        "schema_valid_rate_on_responses": 1.0,
+        "fact_quotes_valid": 75,
+        "facts_total": 87,
+        "fact_quote_valid_rate": 0.8620689655172413,
+        "tag_quote_valid_rate": 0.8888888888888888,
+        "tag_tp": 16,
+        "tag_fp": 8,
+        "tag_fn": 15,
+        "tag_precision_micro": 0.6666666666666666,
+        "tag_recall_micro": 0.5161290322580645,
+        "tag_f1_micro": 0.5818181818181818,
+        "mean_success_latency_seconds": 3.7352333333333334,
+        "mean_summary_words": 102.91666666666667
+      }
+    },
+    "paired_success_count": 12,
+    "paired_successes": {
+      "base": {
+        "attempts": 12,
+        "successes": 12,
+        "success_rate": 1.0,
+        "request_errors": 0,
+        "invalid_outputs": 0,
+        "schema_valid_rate_on_responses": 1.0,
+        "fact_quotes_valid": 72,
+        "facts_total": 76,
+        "fact_quote_valid_rate": 0.9473684210526315,
+        "tag_quote_valid_rate": 0.9166666666666666,
+        "tag_tp": 15,
+        "tag_fp": 6,
+        "tag_fn": 16,
+        "tag_precision_micro": 0.7142857142857143,
+        "tag_recall_micro": 0.4838709677419355,
+        "tag_f1_micro": 0.5769230769230769,
+        "mean_success_latency_seconds": 2.8376916666666663,
+        "mean_summary_words": 107.25
+      },
+      "tuned": {
+        "attempts": 12,
+        "successes": 12,
+        "success_rate": 1.0,
+        "request_errors": 0,
+        "invalid_outputs": 0,
+        "schema_valid_rate_on_responses": 1.0,
+        "fact_quotes_valid": 75,
+        "facts_total": 87,
+        "fact_quote_valid_rate": 0.8620689655172413,
+        "tag_quote_valid_rate": 0.8888888888888888,
+        "tag_tp": 16,
+        "tag_fp": 8,
+        "tag_fn": 15,
+        "tag_precision_micro": 0.6666666666666666,
+        "tag_recall_micro": 0.5161290322580645,
+        "tag_f1_micro": 0.5818181818181818,
+        "mean_success_latency_seconds": 3.7352333333333334,
+        "mean_summary_words": 102.91666666666667
+      }
+    },
+    "limitations": [
+      "Quote validity is not semantic factual support.",
+      "No semantic summary or fact coverage judge has run.",
+      "Tag scores use cleaned predictions; quote rates use raw predictions.",
+      "Undefined rates are null; failed calls are counted separately.",
+      "Gold summaries may retain teacher errors; consult human review and missing_details."
+    ]
+  },
+  "judge": {
+    "all_candidates": {
+      "base": {
+        "attempted_candidates": 12,
+        "judged_candidates": 12,
+        "judge_errors": 0,
+        "summary_faithfulness_mean": 4.833333333333333,
+        "key_detail_coverage_mean": 3.8333333333333335,
+        "supported_facts": 72,
+        "candidate_facts": 72,
+        "fact_support_rate": 1.0,
+        "gold_fact_coverage_rate": 0.55
+      },
+      "tuned": {
+        "attempted_candidates": 12,
+        "judged_candidates": 12,
+        "judge_errors": 0,
+        "summary_faithfulness_mean": 4.75,
+        "key_detail_coverage_mean": 4.0,
+        "supported_facts": 75,
+        "candidate_facts": 75,
+        "fact_support_rate": 1.0,
+        "gold_fact_coverage_rate": 0.6666666666666666
+      }
+    },
+    "paired_success_count": 12,
+    "paired_successes": {
+      "base": {
+        "attempted_candidates": 12,
+        "judged_candidates": 12,
+        "judge_errors": 0,
+        "summary_faithfulness_mean": 4.833333333333333,
+        "key_detail_coverage_mean": 3.8333333333333335,
+        "supported_facts": 72,
+        "candidate_facts": 72,
+        "fact_support_rate": 1.0,
+        "gold_fact_coverage_rate": 0.55
+      },
+      "tuned": {
+        "attempted_candidates": 12,
+        "judged_candidates": 12,
+        "judge_errors": 0,
+        "summary_faithfulness_mean": 4.75,
+        "key_detail_coverage_mean": 4.0,
+        "supported_facts": 75,
+        "candidate_facts": 75,
+        "fact_support_rate": 1.0,
+        "gold_fact_coverage_rate": 0.6666666666666666
+      }
+    },
+    "paired_tuned_minus_base": {
+      "summary_faithfulness_mean": -0.08333333333333304,
+      "key_detail_coverage_mean": 0.16666666666666652,
+      "fact_support_rate": 0.0,
+      "gold_fact_coverage_rate": 0.11666666666666659
+    },
+    "limitations": [
+      "Single LLM judge; scores are estimates, not human-verified ground truth.",
+      "Judge is the teacher model family; preference toward teacher-style outputs is possible.",
+      "Semantic scores evaluate cleaned runtime outputs, not raw predictions.",
+      "Gold facts are not exhaustive; inspect human review and judge reasons."
+    ]
+  },
+  "wandb": {
+    "id": "kucwsbsd",
+    "entity": "ylesia2002-harvard-university",
+    "project": "paper2baseline",
+    "mode": "online",
+    "url": "https://forge.coreweave.com/wandb/ylesia2002-harvard-university/paper2baseline/runs/kucwsbsd",
+    "name": "Base vs Tuned on Gold"
+  }
+}

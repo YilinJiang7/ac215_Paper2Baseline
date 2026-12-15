@@ -1,0 +1,799 @@
+# PIPELINE DEFINITION
+# Name: paper2baseline-summarizer
+# Description: Retrain the Agent 1 unit summarizer on new data, evaluate it, gate it, propose a candidate
+# Inputs:
+#    adapter_size: int [Default: 4.0]
+#    base_model: str [Default: 'gemini-3.5-flash-lite']
+#    epochs: int [Default: 2.0]
+#    evaluate_endpoint: str [Default: '']
+#    evaluations_uri: str [Default: 'gs://paper2baseline-data-2026/evaluations/unit_summarizer']
+#    gate_overrides: str [Default: '']
+#    propose: bool [Default: True]
+#    registry_uri: str [Default: 'gs://paper2baseline-data-2026/models/unit_summarizer/current.json']
+#    run_tuning: bool [Default: True]
+#    unit_version: str [Default: 'unit_v1']
+components:
+  comp-condition-1:
+    dag:
+      tasks:
+        condition-2:
+          componentRef:
+            name: comp-condition-2
+          dependentTasks:
+          - new-data-op
+          - tuning-files-op
+          inputs:
+            parameters:
+              pipelinechannel--adapter_size:
+                componentInputParameter: pipelinechannel--adapter_size
+              pipelinechannel--base_model:
+                componentInputParameter: pipelinechannel--base_model
+              pipelinechannel--epochs:
+                componentInputParameter: pipelinechannel--epochs
+              pipelinechannel--evaluate_endpoint:
+                componentInputParameter: pipelinechannel--evaluate_endpoint
+              pipelinechannel--evaluations_uri:
+                componentInputParameter: pipelinechannel--evaluations_uri
+              pipelinechannel--gate_overrides:
+                componentInputParameter: pipelinechannel--gate_overrides
+              pipelinechannel--new-data-op-out_round:
+                taskOutputParameter:
+                  outputParameterKey: out_round
+                  producerTask: new-data-op
+              pipelinechannel--propose:
+                componentInputParameter: pipelinechannel--propose
+              pipelinechannel--registry_uri:
+                componentInputParameter: pipelinechannel--registry_uri
+              pipelinechannel--run_tuning:
+                componentInputParameter: pipelinechannel--run_tuning
+              pipelinechannel--tuning-files-op-out_train_uri:
+                taskOutputParameter:
+                  outputParameterKey: out_train_uri
+                  producerTask: tuning-files-op
+              pipelinechannel--tuning-files-op-out_val_uri:
+                taskOutputParameter:
+                  outputParameterKey: out_val_uri
+                  producerTask: tuning-files-op
+          taskInfo:
+            name: condition-2
+          triggerPolicy:
+            condition: inputs.parameter_values['pipelinechannel--run_tuning'] == true
+        new-data-op:
+          cachingOptions: {}
+          componentRef:
+            name: comp-new-data-op
+          inputs:
+            parameters:
+              registry_uri:
+                componentInputParameter: pipelinechannel--registry_uri
+          taskInfo:
+            name: new data
+        round-labels-op:
+          cachingOptions: {}
+          componentRef:
+            name: comp-round-labels-op
+          dependentTasks:
+          - new-data-op
+          - step1-op
+          inputs:
+            parameters:
+              dataset_uri:
+                taskOutputParameter:
+                  outputParameterKey: out_dataset_uri
+                  producerTask: step1-op
+              outline_version:
+                taskOutputParameter:
+                  outputParameterKey: out_outline_version
+                  producerTask: new-data-op
+          taskInfo:
+            name: teacher labels
+        step1-op:
+          cachingOptions: {}
+          componentRef:
+            name: comp-step1-op
+          dependentTasks:
+          - new-data-op
+          inputs:
+            parameters:
+              dataset_uri:
+                taskOutputParameter:
+                  outputParameterKey: out_dataset_uri
+                  producerTask: new-data-op
+              outline_version:
+                taskOutputParameter:
+                  outputParameterKey: out_outline_version
+                  producerTask: new-data-op
+              reuse:
+                runtimeValue:
+                  constant: true
+          taskInfo:
+            name: 'step 1: units'
+        tuning-files-op:
+          cachingOptions: {}
+          componentRef:
+            name: comp-tuning-files-op
+          dependentTasks:
+          - round-labels-op
+          inputs:
+            parameters:
+              dataset_uri:
+                taskOutputParameter:
+                  outputParameterKey: out_dataset_uri
+                  producerTask: round-labels-op
+              publish:
+                runtimeValue:
+                  constant: false
+              unit_version:
+                componentInputParameter: pipelinechannel--unit_version
+          taskInfo:
+            name: tuning files
+    inputDefinitions:
+      parameters:
+        pipelinechannel--adapter_size:
+          parameterType: NUMBER_INTEGER
+        pipelinechannel--base_model:
+          parameterType: STRING
+        pipelinechannel--epochs:
+          parameterType: NUMBER_INTEGER
+        pipelinechannel--evaluate_endpoint:
+          parameterType: STRING
+        pipelinechannel--evaluations_uri:
+          parameterType: STRING
+        pipelinechannel--gate_overrides:
+          parameterType: STRING
+        pipelinechannel--propose:
+          parameterType: BOOLEAN
+        pipelinechannel--registry_uri:
+          parameterType: STRING
+        pipelinechannel--run_tuning:
+          parameterType: BOOLEAN
+        pipelinechannel--unit_version:
+          parameterType: STRING
+  comp-condition-2:
+    dag:
+      tasks:
+        condition-3:
+          componentRef:
+            name: comp-condition-3
+          dependentTasks:
+          - evaluate-tuned-op
+          - gate-op
+          - tune-op
+          inputs:
+            parameters:
+              pipelinechannel--evaluate-tuned-op-eval_uri:
+                taskOutputParameter:
+                  outputParameterKey: eval_uri
+                  producerTask: evaluate-tuned-op
+              pipelinechannel--evaluate_endpoint:
+                componentInputParameter: pipelinechannel--evaluate_endpoint
+              pipelinechannel--gate-op-gate_uri:
+                taskOutputParameter:
+                  outputParameterKey: gate_uri
+                  producerTask: gate-op
+              pipelinechannel--gate-op-passed:
+                taskOutputParameter:
+                  outputParameterKey: passed
+                  producerTask: gate-op
+              pipelinechannel--new-data-op-out_round:
+                componentInputParameter: pipelinechannel--new-data-op-out_round
+              pipelinechannel--propose:
+                componentInputParameter: pipelinechannel--propose
+              pipelinechannel--registry_uri:
+                componentInputParameter: pipelinechannel--registry_uri
+              pipelinechannel--run_tuning:
+                componentInputParameter: pipelinechannel--run_tuning
+              pipelinechannel--tune-op-result:
+                taskOutputParameter:
+                  outputParameterKey: result
+                  producerTask: tune-op
+          taskInfo:
+            name: gate-passed
+          triggerPolicy:
+            condition: inputs.parameter_values['pipelinechannel--gate-op-passed']
+              == 'true'
+        evaluate-tuned-op:
+          cachingOptions: {}
+          componentRef:
+            name: comp-evaluate-tuned-op
+          dependentTasks:
+          - tune-op
+          inputs:
+            parameters:
+              out_root:
+                componentInputParameter: pipelinechannel--evaluations_uri
+              tune_result:
+                taskOutputParameter:
+                  outputParameterKey: result
+                  producerTask: tune-op
+          taskInfo:
+            name: evaluate base vs tuned
+        gate-op:
+          cachingOptions: {}
+          componentRef:
+            name: comp-gate-op
+          dependentTasks:
+          - evaluate-tuned-op
+          inputs:
+            parameters:
+              eval_uri:
+                taskOutputParameter:
+                  outputParameterKey: eval_uri
+                  producerTask: evaluate-tuned-op
+              overrides:
+                componentInputParameter: pipelinechannel--gate_overrides
+          taskInfo:
+            name: quality gate
+        tune-op:
+          cachingOptions: {}
+          componentRef:
+            name: comp-tune-op
+          inputs:
+            parameters:
+              adapter_size:
+                componentInputParameter: pipelinechannel--adapter_size
+              base_model:
+                componentInputParameter: pipelinechannel--base_model
+              epochs:
+                componentInputParameter: pipelinechannel--epochs
+              train_uri:
+                componentInputParameter: pipelinechannel--tuning-files-op-out_train_uri
+              val_uri:
+                componentInputParameter: pipelinechannel--tuning-files-op-out_val_uri
+          taskInfo:
+            name: tune summarizer
+    inputDefinitions:
+      parameters:
+        pipelinechannel--adapter_size:
+          parameterType: NUMBER_INTEGER
+        pipelinechannel--base_model:
+          parameterType: STRING
+        pipelinechannel--epochs:
+          parameterType: NUMBER_INTEGER
+        pipelinechannel--evaluate_endpoint:
+          parameterType: STRING
+        pipelinechannel--evaluations_uri:
+          parameterType: STRING
+        pipelinechannel--gate_overrides:
+          parameterType: STRING
+        pipelinechannel--new-data-op-out_round:
+          parameterType: STRING
+        pipelinechannel--propose:
+          parameterType: BOOLEAN
+        pipelinechannel--registry_uri:
+          parameterType: STRING
+        pipelinechannel--run_tuning:
+          parameterType: BOOLEAN
+        pipelinechannel--tuning-files-op-out_train_uri:
+          parameterType: STRING
+        pipelinechannel--tuning-files-op-out_val_uri:
+          parameterType: STRING
+  comp-condition-3:
+    dag:
+      tasks:
+        condition-4:
+          componentRef:
+            name: comp-condition-4
+          inputs:
+            parameters:
+              pipelinechannel--evaluate-tuned-op-eval_uri:
+                componentInputParameter: pipelinechannel--evaluate-tuned-op-eval_uri
+              pipelinechannel--evaluate_endpoint:
+                componentInputParameter: pipelinechannel--evaluate_endpoint
+              pipelinechannel--gate-op-gate_uri:
+                componentInputParameter: pipelinechannel--gate-op-gate_uri
+              pipelinechannel--gate-op-passed:
+                componentInputParameter: pipelinechannel--gate-op-passed
+              pipelinechannel--new-data-op-out_round:
+                componentInputParameter: pipelinechannel--new-data-op-out_round
+              pipelinechannel--propose:
+                componentInputParameter: pipelinechannel--propose
+              pipelinechannel--registry_uri:
+                componentInputParameter: pipelinechannel--registry_uri
+              pipelinechannel--run_tuning:
+                componentInputParameter: pipelinechannel--run_tuning
+              pipelinechannel--tune-op-result:
+                componentInputParameter: pipelinechannel--tune-op-result
+          taskInfo:
+            name: condition-4
+          triggerPolicy:
+            condition: inputs.parameter_values['pipelinechannel--propose'] == true
+    inputDefinitions:
+      parameters:
+        pipelinechannel--evaluate-tuned-op-eval_uri:
+          parameterType: STRING
+        pipelinechannel--evaluate_endpoint:
+          parameterType: STRING
+        pipelinechannel--gate-op-gate_uri:
+          parameterType: STRING
+        pipelinechannel--gate-op-passed:
+          parameterType: STRING
+        pipelinechannel--new-data-op-out_round:
+          parameterType: STRING
+        pipelinechannel--propose:
+          parameterType: BOOLEAN
+        pipelinechannel--registry_uri:
+          parameterType: STRING
+        pipelinechannel--run_tuning:
+          parameterType: BOOLEAN
+        pipelinechannel--tune-op-result:
+          parameterType: STRING
+  comp-condition-4:
+    dag:
+      tasks:
+        propose-op:
+          cachingOptions: {}
+          componentRef:
+            name: comp-propose-op
+          inputs:
+            parameters:
+              eval_uri:
+                componentInputParameter: pipelinechannel--evaluate-tuned-op-eval_uri
+              gate_uri:
+                componentInputParameter: pipelinechannel--gate-op-gate_uri
+              registry_uri:
+                componentInputParameter: pipelinechannel--registry_uri
+              round_info:
+                componentInputParameter: pipelinechannel--new-data-op-out_round
+              tune_result:
+                componentInputParameter: pipelinechannel--tune-op-result
+          taskInfo:
+            name: propose candidate
+    inputDefinitions:
+      parameters:
+        pipelinechannel--evaluate-tuned-op-eval_uri:
+          parameterType: STRING
+        pipelinechannel--evaluate_endpoint:
+          parameterType: STRING
+        pipelinechannel--gate-op-gate_uri:
+          parameterType: STRING
+        pipelinechannel--gate-op-passed:
+          parameterType: STRING
+        pipelinechannel--new-data-op-out_round:
+          parameterType: STRING
+        pipelinechannel--propose:
+          parameterType: BOOLEAN
+        pipelinechannel--registry_uri:
+          parameterType: STRING
+        pipelinechannel--run_tuning:
+          parameterType: BOOLEAN
+        pipelinechannel--tune-op-result:
+          parameterType: STRING
+  comp-condition-5:
+    dag:
+      tasks:
+        evaluate-endpoint-op:
+          cachingOptions: {}
+          componentRef:
+            name: comp-evaluate-endpoint-op
+          inputs:
+            parameters:
+              out_root:
+                componentInputParameter: pipelinechannel--evaluations_uri
+              tuned_model:
+                componentInputParameter: pipelinechannel--evaluate_endpoint
+          taskInfo:
+            name: evaluate base vs endpoint
+        gate-op-2:
+          cachingOptions: {}
+          componentRef:
+            name: comp-gate-op-2
+          dependentTasks:
+          - evaluate-endpoint-op
+          inputs:
+            parameters:
+              eval_uri:
+                taskOutputParameter:
+                  outputParameterKey: eval_uri
+                  producerTask: evaluate-endpoint-op
+              overrides:
+                componentInputParameter: pipelinechannel--gate_overrides
+          taskInfo:
+            name: quality gate
+    inputDefinitions:
+      parameters:
+        pipelinechannel--evaluate_endpoint:
+          parameterType: STRING
+        pipelinechannel--evaluations_uri:
+          parameterType: STRING
+        pipelinechannel--gate_overrides:
+          parameterType: STRING
+  comp-evaluate-endpoint-op:
+    executorLabel: exec-evaluate-endpoint-op
+    inputDefinitions:
+      parameters:
+        out_root:
+          parameterType: STRING
+        tuned_model:
+          parameterType: STRING
+    outputDefinitions:
+      parameters:
+        eval_uri:
+          parameterType: STRING
+  comp-evaluate-tuned-op:
+    executorLabel: exec-evaluate-tuned-op
+    inputDefinitions:
+      parameters:
+        out_root:
+          parameterType: STRING
+        tune_result:
+          parameterType: STRING
+    outputDefinitions:
+      parameters:
+        eval_uri:
+          parameterType: STRING
+  comp-gate-op:
+    executorLabel: exec-gate-op
+    inputDefinitions:
+      parameters:
+        eval_uri:
+          parameterType: STRING
+        overrides:
+          parameterType: STRING
+    outputDefinitions:
+      parameters:
+        gate_uri:
+          parameterType: STRING
+        passed:
+          parameterType: STRING
+  comp-gate-op-2:
+    executorLabel: exec-gate-op-2
+    inputDefinitions:
+      parameters:
+        eval_uri:
+          parameterType: STRING
+        overrides:
+          parameterType: STRING
+    outputDefinitions:
+      parameters:
+        gate_uri:
+          parameterType: STRING
+        passed:
+          parameterType: STRING
+  comp-new-data-op:
+    executorLabel: exec-new-data-op
+    inputDefinitions:
+      parameters:
+        registry_uri:
+          parameterType: STRING
+    outputDefinitions:
+      parameters:
+        out_dataset_uri:
+          parameterType: STRING
+        out_outline_version:
+          parameterType: STRING
+        out_round:
+          parameterType: STRING
+  comp-propose-op:
+    executorLabel: exec-propose-op
+    inputDefinitions:
+      parameters:
+        eval_uri:
+          parameterType: STRING
+        gate_uri:
+          parameterType: STRING
+        registry_uri:
+          parameterType: STRING
+        round_info:
+          parameterType: STRING
+        tune_result:
+          parameterType: STRING
+  comp-round-labels-op:
+    executorLabel: exec-round-labels-op
+    inputDefinitions:
+      parameters:
+        dataset_uri:
+          parameterType: STRING
+        outline_version:
+          parameterType: STRING
+    outputDefinitions:
+      parameters:
+        out_dataset_uri:
+          parameterType: STRING
+  comp-step1-op:
+    executorLabel: exec-step1-op
+    inputDefinitions:
+      parameters:
+        dataset_uri:
+          parameterType: STRING
+        outline_version:
+          parameterType: STRING
+        reuse:
+          parameterType: BOOLEAN
+    outputDefinitions:
+      parameters:
+        out_dataset_uri:
+          parameterType: STRING
+  comp-tune-op:
+    executorLabel: exec-tune-op
+    inputDefinitions:
+      parameters:
+        adapter_size:
+          parameterType: NUMBER_INTEGER
+        base_model:
+          parameterType: STRING
+        epochs:
+          parameterType: NUMBER_INTEGER
+        train_uri:
+          parameterType: STRING
+        val_uri:
+          parameterType: STRING
+    outputDefinitions:
+      parameters:
+        result:
+          parameterType: STRING
+  comp-tuning-files-op:
+    executorLabel: exec-tuning-files-op
+    inputDefinitions:
+      parameters:
+        dataset_uri:
+          parameterType: STRING
+        publish:
+          parameterType: BOOLEAN
+        unit_version:
+          parameterType: STRING
+    outputDefinitions:
+      parameters:
+        out_train_uri:
+          parameterType: STRING
+        out_val_uri:
+          parameterType: STRING
+deploymentSpec:
+  executors:
+    exec-evaluate-endpoint-op:
+      container:
+        args:
+        - --tuned-model
+        - '{{$.inputs.parameters[''tuned_model'']}}'
+        - --out-root
+        - '{{$.inputs.parameters[''out_root'']}}'
+        - --eval-uri-output
+        - '{{$.outputs.parameters[''eval_uri''].output_file}}'
+        command:
+        - python
+        - src/evaluate_step.py
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/finetune:latest
+    exec-evaluate-tuned-op:
+      container:
+        args:
+        - --tune-result
+        - '{{$.inputs.parameters[''tune_result'']}}'
+        - --out-root
+        - '{{$.inputs.parameters[''out_root'']}}'
+        - --eval-uri-output
+        - '{{$.outputs.parameters[''eval_uri''].output_file}}'
+        command:
+        - python
+        - src/evaluate_step.py
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/finetune:latest
+    exec-gate-op:
+      container:
+        args:
+        - --evaluation
+        - '{{$.inputs.parameters[''eval_uri'']}}'
+        - --override
+        - '{{$.inputs.parameters[''overrides'']}}'
+        - --passed-output
+        - '{{$.outputs.parameters[''passed''].output_file}}'
+        - --gate-uri-output
+        - '{{$.outputs.parameters[''gate_uri''].output_file}}'
+        command:
+        - python
+        - src/gate.py
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/finetune:latest
+    exec-gate-op-2:
+      container:
+        args:
+        - --evaluation
+        - '{{$.inputs.parameters[''eval_uri'']}}'
+        - --override
+        - '{{$.inputs.parameters[''overrides'']}}'
+        - --passed-output
+        - '{{$.outputs.parameters[''passed''].output_file}}'
+        - --gate-uri-output
+        - '{{$.outputs.parameters[''gate_uri''].output_file}}'
+        command:
+        - python
+        - src/gate.py
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/finetune:latest
+    exec-new-data-op:
+      container:
+        args:
+        - --out-dataset-uri
+        - '{{$.outputs.parameters[''out_dataset_uri''].output_file}}'
+        - --out-outline-version
+        - '{{$.outputs.parameters[''out_outline_version''].output_file}}'
+        - --out-round
+        - '{{$.outputs.parameters[''out_round''].output_file}}'
+        command:
+        - python
+        - src/retrain_data.py
+        - --registry
+        - '{{$.inputs.parameters[''registry_uri'']}}'
+        - build
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/finetune:latest
+    exec-propose-op:
+      container:
+        args:
+        - --tune-result
+        - '{{$.inputs.parameters[''tune_result'']}}'
+        - --round
+        - '{{$.inputs.parameters[''round_info'']}}'
+        - --evaluation
+        - '{{$.inputs.parameters[''eval_uri'']}}'
+        - --gate
+        - '{{$.inputs.parameters[''gate_uri'']}}'
+        command:
+        - python
+        - src/model_registry.py
+        - --registry
+        - '{{$.inputs.parameters[''registry_uri'']}}'
+        - propose
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/finetune:latest
+    exec-round-labels-op:
+      container:
+        args:
+        - --dataset-uri
+        - '{{$.inputs.parameters[''dataset_uri'']}}'
+        - --outline-version
+        - '{{$.inputs.parameters[''outline_version'']}}'
+        - --out-dataset-uri
+        - '{{$.outputs.parameters[''out_dataset_uri''].output_file}}'
+        command:
+        - python
+        - src/retrain_labels.py
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/finetune:latest
+    exec-step1-op:
+      container:
+        args:
+        - --dataset-uri
+        - '{{$.inputs.parameters[''dataset_uri'']}}'
+        - --outline-version
+        - '{{$.inputs.parameters[''outline_version'']}}'
+        - --reuse
+        - '{{$.inputs.parameters[''reuse'']}}'
+        - --out-dataset-uri
+        - '{{$.outputs.parameters[''out_dataset_uri''].output_file}}'
+        command:
+        - python
+        - src/pipeline_steps.py
+        - step1
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/finetune:latest
+    exec-tune-op:
+      container:
+        args:
+        - --train-uri
+        - '{{$.inputs.parameters[''train_uri'']}}'
+        - --val-uri
+        - '{{$.inputs.parameters[''val_uri'']}}'
+        - --base-model
+        - '{{$.inputs.parameters[''base_model'']}}'
+        - --epochs
+        - '{{$.inputs.parameters[''epochs'']}}'
+        - --adapter-size
+        - '{{$.inputs.parameters[''adapter_size'']}}'
+        - --wait
+        - --every
+        - '60'
+        - --output
+        - '{{$.outputs.parameters[''result''].output_file}}'
+        command:
+        - python
+        - src/tune.py
+        - submit
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/finetune:latest
+    exec-tuning-files-op:
+      container:
+        args:
+        - --dataset-uri
+        - '{{$.inputs.parameters[''dataset_uri'']}}'
+        - --unit-version
+        - '{{$.inputs.parameters[''unit_version'']}}'
+        - --publish
+        - '{{$.inputs.parameters[''publish'']}}'
+        - --out-train-uri
+        - '{{$.outputs.parameters[''out_train_uri''].output_file}}'
+        - --out-val-uri
+        - '{{$.outputs.parameters[''out_val_uri''].output_file}}'
+        command:
+        - python
+        - src/pipeline_steps.py
+        - tuning-files
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/finetune:latest
+pipelineInfo:
+  description: Retrain the Agent 1 unit summarizer on new data, evaluate it, gate
+    it, propose a candidate
+  name: paper2baseline-summarizer
+root:
+  dag:
+    tasks:
+      condition-1:
+        componentRef:
+          name: comp-condition-1
+        inputs:
+          parameters:
+            pipelinechannel--adapter_size:
+              componentInputParameter: adapter_size
+            pipelinechannel--base_model:
+              componentInputParameter: base_model
+            pipelinechannel--epochs:
+              componentInputParameter: epochs
+            pipelinechannel--evaluate_endpoint:
+              componentInputParameter: evaluate_endpoint
+            pipelinechannel--evaluations_uri:
+              componentInputParameter: evaluations_uri
+            pipelinechannel--gate_overrides:
+              componentInputParameter: gate_overrides
+            pipelinechannel--propose:
+              componentInputParameter: propose
+            pipelinechannel--registry_uri:
+              componentInputParameter: registry_uri
+            pipelinechannel--run_tuning:
+              componentInputParameter: run_tuning
+            pipelinechannel--unit_version:
+              componentInputParameter: unit_version
+        taskInfo:
+          name: retrain
+        triggerPolicy:
+          condition: inputs.parameter_values['pipelinechannel--evaluate_endpoint']
+            == ''
+      condition-5:
+        componentRef:
+          name: comp-condition-5
+        inputs:
+          parameters:
+            pipelinechannel--evaluate_endpoint:
+              componentInputParameter: evaluate_endpoint
+            pipelinechannel--evaluations_uri:
+              componentInputParameter: evaluations_uri
+            pipelinechannel--gate_overrides:
+              componentInputParameter: gate_overrides
+        taskInfo:
+          name: evaluate-only
+        triggerPolicy:
+          condition: inputs.parameter_values['pipelinechannel--evaluate_endpoint']
+            != ''
+  inputDefinitions:
+    parameters:
+      adapter_size:
+        defaultValue: 4.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      base_model:
+        defaultValue: gemini-3.5-flash-lite
+        isOptional: true
+        parameterType: STRING
+      epochs:
+        defaultValue: 2.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      evaluate_endpoint:
+        defaultValue: ''
+        isOptional: true
+        parameterType: STRING
+      evaluations_uri:
+        defaultValue: gs://paper2baseline-data-2026/evaluations/unit_summarizer
+        isOptional: true
+        parameterType: STRING
+      gate_overrides:
+        defaultValue: ''
+        isOptional: true
+        parameterType: STRING
+      propose:
+        defaultValue: true
+        isOptional: true
+        parameterType: BOOLEAN
+      registry_uri:
+        defaultValue: gs://paper2baseline-data-2026/models/unit_summarizer/current.json
+        isOptional: true
+        parameterType: STRING
+      run_tuning:
+        defaultValue: true
+        isOptional: true
+        parameterType: BOOLEAN
+      unit_version:
+        defaultValue: unit_v1
+        isOptional: true
+        parameterType: STRING
+schemaVersion: 2.1.0
+sdkVersion: kfp-2.18.0

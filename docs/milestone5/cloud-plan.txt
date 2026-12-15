@@ -1,0 +1,9 @@
+gcloud services enable container.googleapis.com compute.googleapis.com artifactregistry.googleapis.com iam.googleapis.com cloudresourcemanager.googleapis.com iamcredentials.googleapis.com sts.googleapis.com --project=paper2baseline
+gcloud iam service-accounts create p2b-ms5-node --project=paper2baseline
+gcloud iam service-accounts create p2b-ms5-runtime --project=paper2baseline
+gcloud artifacts repositories create paper2baseline --project=paper2baseline --location=us-central1 --repository-format=docker
+gcloud projects add-iam-policy-binding paper2baseline --member=serviceAccount:p2b-ms5-node@paper2baseline.iam.gserviceaccount.com --role=roles/container.defaultNodeServiceAccount --condition=None
+gcloud projects add-iam-policy-binding paper2baseline --member=serviceAccount:p2b-ms5-runtime@paper2baseline.iam.gserviceaccount.com --role=roles/aiplatform.user --condition=None
+gcloud artifacts repositories add-iam-policy-binding paper2baseline --project=paper2baseline --location=us-central1 --member=serviceAccount:p2b-ms5-node@paper2baseline.iam.gserviceaccount.com --role=roles/artifactregistry.reader
+gcloud container clusters create paper2baseline-ms5 --project=paper2baseline --zone=us-central1-a --num-nodes=1 --machine-type=e2-standard-4 --disk-size=30 --disk-type=pd-standard --service-account=p2b-ms5-node@paper2baseline.iam.gserviceaccount.com --scopes=https://www.googleapis.com/auth/cloud-platform --workload-pool=paper2baseline.svc.id.goog --workload-metadata=GKE_METADATA --node-labels=paper2baseline.io/data-node=true --max-surge-upgrade=0 --max-unavailable-upgrade=1 --enable-ip-alias --release-channel=regular --enable-autorepair
+gcloud iam service-accounts add-iam-policy-binding p2b-ms5-runtime@paper2baseline.iam.gserviceaccount.com --project=paper2baseline --role=roles/iam.workloadIdentityUser '--member=serviceAccount:paper2baseline.svc.id.goog[paper2baseline/model-runtime]'

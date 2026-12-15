@@ -1,0 +1,173 @@
+{
+  "checked_at": "2026-12-13T01:36:50.902140+00:00",
+  "context": "kind-p2b-ms5-check",
+  "namespace": "paper2baseline",
+  "environment": "LOCAL kind on Docker Desktop, not GKE",
+  "application_commit": "ea2a39f0f6c172ab9379f7bad9eb1891ad57185e",
+  "kubernetes_version": "v1.37.0",
+  "architecture": "linux/arm64",
+  "api": {
+    "health": {
+      "frontend": {
+        "status": 200,
+        "body": "ok"
+      },
+      "backend": {
+        "status": 200,
+        "body": "{\"status\":\"ok\"}"
+      },
+      "processor": {
+        "status": 200,
+        "body": "{\"status\":\"ok\",\"pipeline_version\":\"ab12d6d79303\"}"
+      },
+      "dataset": {
+        "status": 200,
+        "body": "{\"status\":\"ok\"}"
+      },
+      "runner": {
+        "status": 200,
+        "body": "{\"status\":\"ok\"}"
+      }
+    },
+    "skills_count": 0
+  },
+  "shared_storage": {
+    "agent-backend": "passed",
+    "paper-processor": "passed",
+    "dataset-agent": "passed",
+    "runner": "passed"
+  },
+  "invalid_upload": 422,
+  "runner_smoke": {
+    "schema_version": "execution_v1",
+    "run_id": "ms5-smoke-9417f0407efa4c14a93177a9bac7a0c3",
+    "execution_id": "20261213T013652-a3a514",
+    "status": "succeeded",
+    "message": "",
+    "code_sha256": "5a00f981535dceaa3ec97c63d6eeddd41b1c76d9704873989980c88e07c47404",
+    "code_revision": null,
+    "spec": {
+      "command": [
+        "python",
+        "main.py"
+      ],
+      "dependency_file": null,
+      "metrics_path": "metrics.json",
+      "source": "fallback"
+    },
+    "dataset_id": null,
+    "data_dir": null,
+    "phases": [
+      {
+        "name": "install",
+        "command": [
+          "/usr/local/bin/uv",
+          "venv",
+          "--system-site-packages",
+          "--python",
+          "/usr/local/bin/python3",
+          "/work/ms5-smoke-9417f0407efa4c14a93177a9bac7a0c3-20261213T013652-a3a514/venv"
+        ],
+        "exit_code": 0,
+        "duration_s": 0.011,
+        "timed_out": false,
+        "timeout_s": 60,
+        "logs": {
+          "install": "install.log"
+        },
+        "tails": {
+          "install": "Using CPython 3.11.18 interpreter at: /usr/local/bin/python3\nCreating virtual environment at: /work/ms5-smoke-9417f0407efa4c14a93177a9bac7a0c3-20261213T013652-a3a514/venv\n"
+        },
+        "truncated": {
+          "install": false
+        }
+      },
+      {
+        "name": "run",
+        "command": [
+          "python",
+          "main.py"
+        ],
+        "exit_code": 0,
+        "duration_s": 0.022,
+        "timed_out": false,
+        "timeout_s": 30,
+        "logs": {
+          "stdout": "stdout.log",
+          "stderr": "stderr.log"
+        },
+        "tails": {
+          "stdout": "",
+          "stderr": ""
+        },
+        "truncated": {
+          "stdout": false,
+          "stderr": false
+        }
+      }
+    ],
+    "error_summary": "",
+    "metrics_raw": {
+      "sandbox_uid": 999,
+      "smoke_passed": 1
+    },
+    "metrics_error": "",
+    "output_files": [
+      {
+        "path": "metrics.json",
+        "bytes": 39,
+        "copied": true
+      }
+    ],
+    "limits": {
+      "max_file_mb": 1024,
+      "memory_mb": 2048
+    },
+    "created_at": "2026-12-13T01:36:52.200190+00:00",
+    "started_at": "2026-12-13T01:36:52.200823+00:00",
+    "finished_at": "2026-12-13T01:36:52.237913+00:00"
+  },
+  "deployments": [
+    {
+      "name": "agent-backend",
+      "desired": 1,
+      "ready": 1,
+      "images": [
+        "paper2baseline-agent-backend:ea2a39f0f6c1"
+      ]
+    },
+    {
+      "name": "dataset-agent",
+      "desired": 1,
+      "ready": 1,
+      "images": [
+        "paper2baseline-dataset-agent:ea2a39f0f6c1"
+      ]
+    },
+    {
+      "name": "frontend",
+      "desired": 1,
+      "ready": 1,
+      "images": [
+        "paper2baseline-frontend:ea2a39f0f6c1"
+      ]
+    },
+    {
+      "name": "paper-processor",
+      "desired": 1,
+      "ready": 1,
+      "images": [
+        "paper2baseline-paper-processor:ea2a39f0f6c1"
+      ]
+    },
+    {
+      "name": "runner",
+      "desired": 1,
+      "ready": 1,
+      "images": [
+        "paper2baseline-runner:ea2a39f0f6c1"
+      ]
+    }
+  ],
+  "scope": "Infrastructure acceptance and synthetic sandbox execution; no model calls, training, quality evaluation or public cloud deployment"
+}

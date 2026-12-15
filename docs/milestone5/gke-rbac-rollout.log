@@ -1,0 +1,22 @@
+configmap/application-config serverside-applied
+deployment.apps/frontend serverside-applied
+service/frontend serverside-applied
+deployment.apps/agent-backend serverside-applied
+service/agent-backend serverside-applied
+deployment.apps/paper-processor serverside-applied
+service/paper-processor serverside-applied
+deployment.apps/dataset-agent serverside-applied
+service/dataset-agent serverside-applied
+deployment.apps/runner serverside-applied
+service/runner serverside-applied
+Waiting for deployment "frontend" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "frontend" rollout to finish: 1 old replicas are pending termination...
+deployment "frontend" successfully rolled out
+Waiting for deployment "agent-backend" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "agent-backend" rollout to finish: 1 old replicas are pending termination...
+deployment "agent-backend" successfully rolled out
+Waiting for deployment "paper-processor" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "paper-processor" rollout to finish: 1 old replicas are pending termination...
+deployment "paper-processor" successfully rolled out
+deployment "dataset-agent" successfully rolled out
+deployment "runner" successfully rolled out

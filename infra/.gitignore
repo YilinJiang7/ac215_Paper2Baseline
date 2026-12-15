@@ -1,0 +1,7 @@
+config.json
+evidence/
+rendered/
+public-url.txt
+github-token.env
+*.kubeconfig
+*.png

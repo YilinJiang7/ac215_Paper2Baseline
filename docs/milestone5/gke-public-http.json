@@ -1,0 +1,27 @@
+{
+  "checked_at": "2026-12-13T02:34:15.249101+00:00",
+  "url": "http://34.133.236.188",
+  "requests": {
+    "/": {
+      "status": 200,
+      "content_type": "text/html",
+      "bytes": 887
+    },
+    "/healthz": {
+      "status": 200,
+      "content_type": "text/plain",
+      "bytes": 3
+    },
+    "/api/health": {
+      "status": 200,
+      "content_type": "application/json",
+      "bytes": 15
+    },
+    "/api/skills": {
+      "status": 200,
+      "content_type": "application/json",
+      "bytes": 2,
+      "skills": []
+    }
+  }
+}

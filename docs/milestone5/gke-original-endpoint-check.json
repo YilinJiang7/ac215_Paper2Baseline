@@ -1,0 +1,26 @@
+{
+  "checked_at": "2026-12-13T02:17:12.104121+00:00",
+  "scope": "Operator-credential diagnostic; no model promotion",
+  "checks": [
+    {
+      "endpoint": "projects/959795059814/locations/us/endpoints/9195822673509220352",
+      "http_status": 404,
+      "has_candidate": false,
+      "error": {
+        "code": 404,
+        "message": "Endpoint `projects/959795059814/locations/us/endpoints/9195822673509220352` not found.",
+        "status": "NOT_FOUND"
+      }
+    },
+    {
+      "endpoint": "projects/959795059814/locations/us/endpoints/4578225680570908672",
+      "http_status": 404,
+      "has_candidate": false,
+      "error": {
+        "code": 404,
+        "message": "Endpoint `projects/959795059814/locations/us/endpoints/4578225680570908672` not found.",
+        "status": "NOT_FOUND"
+      }
+    }
+  ]
+}

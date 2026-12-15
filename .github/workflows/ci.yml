@@ -1,0 +1,425 @@
+# Continuous integration for Paper2Baseline.
+#
+# Pipeline order follows the CI/CD lecture: prep -> test -> build -> summary.
+#   lint   ruff over the whole repository (blocking rules only, see ruff.toml)
+#   test   unit and API tests of every component, with a coverage report, a list
+#          of untested functions and a 70% coverage gate on the API and backend
+#          services; frontend unit tests (Vitest) and a production build;
+#          deployment tooling tests
+#   integration  the backend's Agent 4 step against the real Dataset Agent and
+#          Code Runner servers, sharing one data folder
+#   e2e    a headless browser runs user flows on the real frontend against a
+#          backend stub
+#   build  docker build of every service image (nothing is pushed; deployment
+#          belongs to Milestone 5), then a smoke test: start the image that was
+#          just built and check that its health endpoint answers
+#   ci-ok  one status that is green only when all of the jobs above passed
+#   deploy-gke  only after ci-ok, on a push to main (or a manual run that asks
+#          for it): build and push the five images, then roll them out on GKE
+#
+# No secrets are needed for testing: every test replaces the LLM and external
+# services with fakes. Only deploy-gke gets cloud access, through GitHub OIDC and
+# Workload Identity Federation (no JSON key), and never on pull requests.
+name: CI
+
+on:
+  push:
+    branches: [milestone4, milestone5, main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Deploy to GKE after every check passes (main or milestone5 only)"
+        type: boolean
+        default: false
+
+# A newer run on the same branch makes the older one pointless, except on main and
+# for manual runs: those may be deploying, and a rollout must not stop halfway.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'workflow_dispatch' }}
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.13.8"
+  # The frontend image builds with Node 22 (frontend/Dockerfile), so CI does too.
+  NODE_VERSION: "22"
+  RUFF_VERSION: "0.17.6"
+  # The Dockerfiles use Python 3.11, so the tests do too.
+  UV_PYTHON: "3.11"
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Run ruff
+        run: uvx ruff@${{ env.RUFF_VERSION }} check . --output-format=github
+
+  test:
+    name: Test (${{ matrix.name }})
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      # Keep going when one component fails so that one run shows every failure.
+      fail-fast: false
+      matrix:
+        include:
+          # gate = minimum total coverage in percent (0 = report only).
+          # Milestone 5 requires at least 70% on the API and backend services.
+          - { name: backend,         dir: backend,         cov: src,        gate: 70 }
+          - { name: paper-processor, dir: paper_processor, cov: src,        gate: 70 }
+          - { name: runner,          dir: runner,          cov: src,        gate: 70 }
+          - { name: dataset-agent,   dir: dataset_agent,   cov: src,        gate: 70 }
+          - { name: agent1,          dir: agent1,          cov: src/agent1, gate: 0 }
+          - { name: finetune,        dir: finetune,        cov: src,        gate: 0 }
+    steps:
+      - uses: actions/checkout@v7
+
+      # A component that does not exist on this branch is skipped.
+      - uses: astral-sh/setup-uv@v10.4.0
+        if: hashFiles(format('{0}/pyproject.toml', matrix.dir)) != ''
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: "**/uv.lock"
+
+      - name: Install dependencies
+        if: hashFiles(format('{0}/pyproject.toml', matrix.dir)) != ''
+        working-directory: ${{ matrix.dir }}
+        run: uv sync --frozen --group dev
+
+      - name: Run tests with coverage
+        if: hashFiles(format('{0}/pyproject.toml', matrix.dir)) != ''
+        working-directory: ${{ matrix.dir }}
+        run: >
+          uv run --with pytest-cov pytest -q
+          --cov=${{ matrix.cov }}
+          --cov-report=term-missing
+          --cov-report=xml
+          --junitxml=junit.xml
+          --cov-fail-under=${{ matrix.gate }}
+
+      - name: Publish coverage table
+        if: always() && hashFiles(format('{0}/pyproject.toml', matrix.dir)) != ''
+        working-directory: ${{ matrix.dir }}
+        run: |
+          {
+            echo "### Coverage: ${{ matrix.name }}"
+            echo
+            uv run --with pytest-cov coverage report --format=markdown || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The functions and modules no test runs, by name (docs/UNTESTED.md explains why).
+      - name: List untested code
+        if: always() && hashFiles(format('{0}/coverage.xml', matrix.dir)) != ''
+        working-directory: ${{ matrix.dir }}
+        run: python3 "$GITHUB_WORKSPACE/scripts/untested_report.py" coverage.xml >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload test results
+        if: always() && hashFiles(format('{0}/pyproject.toml', matrix.dir)) != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-${{ matrix.name }}
+          path: |
+            ${{ matrix.dir }}/coverage.xml
+            ${{ matrix.dir }}/junit.xml
+          if-no-files-found: ignore
+
+  # React frontend: unit tests of the progress, result and history logic, then the
+  # same production build the Docker image runs.
+  frontend-test:
+    name: Frontend unit tests and build
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Test frontend logic
+        working-directory: frontend
+        run: npm test
+      - name: Build the production site
+        working-directory: frontend
+        run: npm run build
+
+  # Browser end-to-end tests: a headless Chromium drives the real React frontend
+  # (its production build), which talks to a backend stub with fixed answers
+  # (e2e/stub_backend.py) through the same /api prefix nginx serves in Docker.
+  e2e:
+    name: Browser end-to-end
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: "**/uv.lock"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend and test dependencies
+        run: |
+          (cd frontend && npm ci)
+          (cd e2e && uv sync --frozen)
+      - name: Install Chromium for Playwright
+        working-directory: e2e
+        run: uv run --frozen playwright install --with-deps chromium
+      - name: Run browser tests
+        working-directory: e2e
+        run: uv run --frozen pytest -v --junitxml=junit.xml
+      # Screenshots of every test (failed ones end in -FAILED) and both server logs.
+      - name: Upload screenshots and server logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-artifacts
+          path: |
+            e2e/artifacts/
+            e2e/junit.xml
+          if-no-files-found: ignore
+
+  # Integration: the backend's Agent 4 step calls the real Dataset Agent and Code
+  # Runner over HTTP. Both run as servers in their own environments and share one
+  # data folder with the backend; the Runner executes the generated program in a
+  # child process. Only model calls are scripted (backend/tests/test_integration_agent4.py).
+  integration:
+    name: Integration (backend, dataset agent, runner)
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: "**/uv.lock"
+      - name: Install the three services
+        run: |
+          (cd backend && uv sync --frozen --group dev)
+          (cd dataset_agent && uv sync --frozen)
+          (cd runner && uv sync --frozen)
+      - name: Run integration tests
+        working-directory: backend
+        env:
+          P2B_INTEGRATION: "1"
+        run: uv run --frozen pytest tests/test_integration_agent4.py -v --junitxml=junit.xml
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-integration
+          path: backend/junit.xml
+          if-no-files-found: ignore
+
+  # Unit tests of the deployment tooling the deploy job runs (infra/): manifests,
+  # identity boundaries and rollout checks, with kubectl and gcloud replaced by fakes.
+  deployment-tests:
+    name: Deployment tooling tests
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Run deployment tests
+        run: uv run --project infra --frozen python -m unittest discover -s infra -p 'test_*.py' -v
+
+  build:
+    name: Build and smoke test (${{ matrix.name }})
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # port and health = where the container listens and its health endpoint.
+          - { name: backend,         context: backend,       dockerfile: backend/Dockerfile,         port: 8000, health: /health }
+          # nginx resolves its backend address when it starts, so the smoke test gives it
+          # one that needs no DNS. Only /healthz is checked; nothing is forwarded.
+          - { name: frontend,        context: frontend,      dockerfile: frontend/Dockerfile,        port: 8501, health: /healthz, run_args: "-e BACKEND_URL=http://127.0.0.1:8000" }
+          # Built from the repository root because the image also copies agent1/.
+          - { name: paper-processor, context: .,             dockerfile: paper_processor/Dockerfile, port: 8001, health: /health }
+          - { name: runner,          context: runner,        dockerfile: runner/Dockerfile,          port: 8002, health: /health }
+          - { name: dataset-agent,   context: dataset_agent, dockerfile: dataset_agent/Dockerfile,   port: 8003, health: /health }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4.4.1
+        if: hashFiles(matrix.dockerfile) != ''
+      - name: Build image
+        if: hashFiles(matrix.dockerfile) != ''
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: false
+          # Load the image into the local docker daemon so the next step can run it.
+          load: true
+          tags: paper2baseline-${{ matrix.name }}:ci
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+      # Smoke test: only checks that the container starts and answers its health
+      # endpoint. It needs no credentials because the services create their model
+      # clients when a request arrives, not at startup.
+      - name: Smoke test
+        if: hashFiles(matrix.dockerfile) != ''
+        run: |
+          docker run -d --name smoke ${{ matrix.run_args }} -p ${{ matrix.port }}:${{ matrix.port }} paper2baseline-${{ matrix.name }}:ci
+          url="http://localhost:${{ matrix.port }}${{ matrix.health }}"
+          for i in $(seq 1 60); do
+            if [ "$(docker inspect -f '{{.State.Running}}' smoke)" != "true" ]; then
+              echo "The container stopped before it became healthy."
+              docker logs smoke
+              exit 1
+            fi
+            if curl --fail --silent "$url"; then
+              echo
+              echo "Healthy after ${i}s: $url"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "No healthy answer from $url within 60s."
+          docker logs smoke
+          exit 1
+
+  ci-ok:
+    name: CI result
+    needs: [lint, test, frontend-test, e2e, integration, deployment-tests, build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job to succeed
+        env:
+          LINT: ${{ needs.lint.result }}
+          TEST: ${{ needs.test.result }}
+          BUILD: ${{ needs.build.result }}
+          FRONTEND: ${{ needs.frontend-test.result }}
+          E2E: ${{ needs.e2e.result }}
+          INTEGRATION: ${{ needs.integration.result }}
+          DEPLOYMENT: ${{ needs.deployment-tests.result }}
+        run: |
+          echo "lint=$LINT test=$TEST frontend=$FRONTEND e2e=$E2E integration=$INTEGRATION deployment=$DEPLOYMENT build=$BUILD"
+          for result in "$LINT" "$TEST" "$FRONTEND" "$E2E" "$INTEGRATION" "$DEPLOYMENT" "$BUILD"; do
+            [ "$result" = "success" ] || exit 1
+          done
+
+  # Continuous deployment. Runs only after CI result passed, and only for a push to
+  # main (a merge) or a manual run with "deploy" ticked on main or milestone5; pull
+  # requests never get cloud access. It authenticates with GitHub's OIDC token through
+  # Workload Identity Federation as the deploy service account, which may push images
+  # and roll out the application in the paper2baseline namespace only.
+  # `deploy --app-only` changes Deployments, Services and ConfigMaps: the promoted
+  # model (approved-model ConfigMap), storage, identities and nodes stay with the
+  # operator and the ML promotion workflow. When the ML quality gate becomes a job,
+  # add it to `needs` here.
+  deploy-gke:
+    name: Deploy to GKE
+    needs: ci-ok
+    if: >-
+      success() && (
+        (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+        (github.event_name == 'workflow_dispatch' && inputs.deploy &&
+          (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/milestone5'))
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    # One rollout at a time, and a started rollout is never cancelled.
+    concurrency:
+      group: paper2baseline-gke-deploy
+      cancel-in-progress: false
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GKE_CLUSTER: ${{ vars.GKE_CLUSTER }}
+      GKE_ZONE: ${{ vars.GKE_ZONE }}
+      GKE_NAMESPACE: ${{ vars.GKE_NAMESPACE }}
+      AR_LOCATION: ${{ vars.AR_LOCATION }}
+      AR_REPOSITORY: ${{ vars.AR_REPOSITORY }}
+      # Every image is tagged with the commit, so the cluster runs exactly what CI tested.
+      IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Install deployment tooling
+        run: uv sync --project infra --frozen
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+      - name: Configure the exact build
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          cfg = json.loads(Path("infra/config.example.json").read_text())
+          keys = {"project": "GCP_PROJECT_ID", "cluster": "GKE_CLUSTER", "zone": "GKE_ZONE",
+                  "namespace": "GKE_NAMESPACE", "registry_location": "AR_LOCATION",
+                  "registry_repository": "AR_REPOSITORY", "image_tag": "IMAGE_TAG"}
+          cfg.update({k: os.environ[v] for k, v in keys.items()})
+          Path("infra/config.json").write_text(json.dumps(cfg))
+          PY
+          gcloud auth configure-docker "${AR_LOCATION}-docker.pkg.dev" --quiet
+      - name: Build and push all five AMD64 images, including Agent 1
+        run: uv run --project infra python infra/build_images.py
+      # The build can take longer than the first short-lived token; get a fresh one.
+      - name: Refresh deployment authentication after the build
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/get-gke-credentials@3da1e46a907576cefaa90c484278bb5b259dd395 # v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          cluster_name: ${{ vars.GKE_CLUSTER }}
+          location: ${{ vars.GKE_ZONE }}
+      - name: Roll out and wait for readiness
+        run: |
+          uv run --project infra python infra/ms5.py deploy --app-only \
+            --context "gke_${GCP_PROJECT_ID}_${GKE_ZONE}_${GKE_CLUSTER}"
+      - name: Record what was deployed
+        if: always()
+        run: |
+          {
+            echo "### Deployment"
+            echo
+            echo "- Commit and image tag: \`${IMAGE_TAG}\`"
+            echo "- Cluster: \`${GKE_CLUSTER}\` (${GKE_ZONE}), namespace \`${GKE_NAMESPACE}\`"
+            echo "- Trigger: ${{ github.event_name }} on \`${{ github.ref_name }}\`"
+            echo
+            echo '```'
+            kubectl -n "$GKE_NAMESPACE" get deployments -o wide 2>&1 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

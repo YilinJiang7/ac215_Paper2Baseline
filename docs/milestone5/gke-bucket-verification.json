@@ -1,0 +1,3151 @@
+{
+  "checked_at": "2026-12-13T03:37:49.075924+00:00",
+  "context": "gke_paper2baseline_us-central1-a_paper2baseline-ms5",
+  "namespace": "paper2baseline",
+  "scope": "readiness, HTTP routing, shared storage; no paid model calls",
+  "deployments": {
+    "apiVersion": "v1",
+    "items": [
+      {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+          "annotations": {
+            "deployment.kubernetes.io/revision": "3"
+          },
+          "creationTimestamp": "2026-12-13T02:10:32Z",
+          "generation": 3,
+          "labels": {
+            "app.kubernetes.io/part-of": "paper2baseline"
+          },
+          "name": "agent-backend",
+          "namespace": "paper2baseline",
+          "resourceVersion": "1797133016446751007",
+          "uid": "89b6f0b6-54b1-4be0-b97f-30dfb0ea2987"
+        },
+        "spec": {
+          "progressDeadlineSeconds": 600,
+          "replicas": 1,
+          "revisionHistoryLimit": 3,
+          "selector": {
+            "matchLabels": {
+              "app.kubernetes.io/name": "agent-backend"
+            }
+          },
+          "strategy": {
+            "rollingUpdate": {
+              "maxSurge": 1,
+              "maxUnavailable": 0
+            },
+            "type": "RollingUpdate"
+          },
+          "template": {
+            "metadata": {
+              "annotations": {
+                "gke-gcsfuse/cpu-limit": "1",
+                "gke-gcsfuse/cpu-request": "100m",
+                "gke-gcsfuse/ephemeral-storage-limit": "2Gi",
+                "gke-gcsfuse/ephemeral-storage-request": "256Mi",
+                "gke-gcsfuse/memory-limit": "512Mi",
+                "gke-gcsfuse/memory-request": "128Mi",
+                "gke-gcsfuse/volumes": "true"
+              },
+              "labels": {
+                "app.kubernetes.io/name": "agent-backend",
+                "app.kubernetes.io/part-of": "paper2baseline"
+              }
+            },
+            "spec": {
+              "automountServiceAccountToken": false,
+              "containers": [
+                {
+                  "env": [
+                    {
+                      "name": "DATA_ROOT",
+                      "value": "/data"
+                    },
+                    {
+                      "name": "GOOGLE_CLOUD_PROJECT",
+                      "value": "paper2baseline"
+                    },
+                    {
+                      "name": "GOOGLE_CLOUD_LOCATION",
+                      "value": "global"
+                    },
+                    {
+                      "name": "PAPER_PROCESSOR_URL",
+                      "value": "http://paper-processor:8001"
+                    },
+                    {
+                      "name": "DATASET_AGENT_URL",
+                      "value": "http://dataset-agent:8003"
+                    },
+                    {
+                      "name": "RUNNER_URL",
+                      "value": "http://runner:8002"
+                    },
+                    {
+                      "name": "AGENT4_GOOGLE_AUTH",
+                      "value": "false"
+                    },
+                    {
+                      "name": "PAPER_PROCESSOR_TIMEOUT",
+                      "value": "900"
+                    }
+                  ],
+                  "envFrom": [
+                    {
+                      "configMapRef": {
+                        "name": "application-config"
+                      }
+                    },
+                    {
+                      "secretRef": {
+                        "name": "application-secrets",
+                        "optional": true
+                      }
+                    }
+                  ],
+                  "image": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/agent-backend:416a901983bc31c3ae25cde07293aa16cd34e76f",
+                  "imagePullPolicy": "IfNotPresent",
+                  "livenessProbe": {
+                    "failureThreshold": 6,
+                    "httpGet": {
+                      "path": "/health",
+                      "port": "http",
+                      "scheme": "HTTP"
+                    },
+                    "periodSeconds": 20,
+                    "successThreshold": 1,
+                    "timeoutSeconds": 5
+                  },
+                  "name": "agent-backend",
+                  "ports": [
+                    {
+                      "containerPort": 8000,
+                      "name": "http",
+                      "protocol": "TCP"
+                    }
+                  ],
+                  "readinessProbe": {
+                    "failureThreshold": 3,
+                    "httpGet": {
+                      "path": "/health",
+                      "port": "http",
+                      "scheme": "HTTP"
+                    },
+                    "periodSeconds": 5,
+                    "successThreshold": 1,
+                    "timeoutSeconds": 3
+                  },
+                  "resources": {
+                    "limits": {
+                      "cpu": "1",
+                      "memory": "1Gi"
+                    },
+                    "requests": {
+                      "cpu": "100m",
+                      "memory": "256Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false
+                  },
+                  "startupProbe": {
+                    "failureThreshold": 60,
+                    "httpGet": {
+                      "path": "/health",
+                      "port": "http",
+                      "scheme": "HTTP"
+                    },
+                    "periodSeconds": 5,
+                    "successThreshold": 1,
+                    "timeoutSeconds": 1
+                  },
+                  "terminationMessagePath": "/dev/termination-log",
+                  "terminationMessagePolicy": "File",
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/data",
+                      "name": "shared-data"
+                    }
+                  ]
+                }
+              ],
+              "dnsPolicy": "ClusterFirst",
+              "nodeSelector": {
+                "paper2baseline.io/data-node": "true"
+              },
+              "restartPolicy": "Always",
+              "schedulerName": "default-scheduler",
+              "securityContext": {
+                "seccompProfile": {
+                  "type": "RuntimeDefault"
+                }
+              },
+              "serviceAccount": "model-runtime",
+              "serviceAccountName": "model-runtime",
+              "terminationGracePeriodSeconds": 600,
+              "volumes": [
+                {
+                  "csi": {
+                    "driver": "gcsfuse.csi.storage.gke.io",
+                    "volumeAttributes": {
+                      "bucketName": "paper2baseline-data-2026",
+                      "mountOptions": "implicit-dirs,only-dir=runtime,rename-dir-limit=10000,metadata-cache:ttl-secs:0,metadata-cache:negative-ttl-secs:0,kernel-list-cache-ttl-secs=0,file-mode=600,dir-mode=700",
+                      "skipCSIBucketAccessCheck": "true"
+                    }
+                  },
+                  "name": "shared-data"
+                }
+              ]
+            }
+          }
+        },
+        "status": {
+          "availableReplicas": 1,
+          "conditions": [
+            {
+              "lastTransitionTime": "2026-12-13T02:11:43Z",
+              "lastUpdateTime": "2026-12-13T02:11:43Z",
+              "message": "Deployment has minimum availability.",
+              "reason": "MinimumReplicasAvailable",
+              "status": "True",
+              "type": "Available"
+            },
+            {
+              "lastTransitionTime": "2026-12-13T02:10:32Z",
+              "lastUpdateTime": "2026-12-13T03:36:55Z",
+              "message": "ReplicaSet \"agent-backend-6445c4c846\" has successfully progressed.",
+              "reason": "NewReplicaSetAvailable",
+              "status": "True",
+              "type": "Progressing"
+            }
+          ],
+          "observedGeneration": 3,
+          "readyReplicas": 1,
+          "replicas": 1,
+          "terminatingReplicas": 0,
+          "updatedReplicas": 1
+        }
+      },
+      {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+          "annotations": {
+            "deployment.kubernetes.io/revision": "3"
+          },
+          "creationTimestamp": "2026-12-13T02:10:32Z",
+          "generation": 7,
+          "labels": {
+            "app.kubernetes.io/part-of": "paper2baseline"
+          },
+          "name": "dataset-agent",
+          "namespace": "paper2baseline",
+          "resourceVersion": "1797133016965151002",
+          "uid": "d9288c7b-d19b-4d35-b943-689255d20292"
+        },
+        "spec": {
+          "progressDeadlineSeconds": 600,
+          "replicas": 1,
+          "revisionHistoryLimit": 3,
+          "selector": {
+            "matchLabels": {
+              "app.kubernetes.io/name": "dataset-agent"
+            }
+          },
+          "strategy": {
+            "rollingUpdate": {
+              "maxSurge": 1,
+              "maxUnavailable": 0
+            },
+            "type": "RollingUpdate"
+          },
+          "template": {
+            "metadata": {
+              "annotations": {
+                "gke-gcsfuse/cpu-limit": "1",
+                "gke-gcsfuse/cpu-request": "100m",
+                "gke-gcsfuse/ephemeral-storage-limit": "2Gi",
+                "gke-gcsfuse/ephemeral-storage-request": "256Mi",
+                "gke-gcsfuse/memory-limit": "512Mi",
+                "gke-gcsfuse/memory-request": "128Mi",
+                "gke-gcsfuse/volumes": "true"
+              },
+              "labels": {
+                "app.kubernetes.io/name": "dataset-agent",
+                "app.kubernetes.io/part-of": "paper2baseline"
+              }
+            },
+            "spec": {
+              "automountServiceAccountToken": false,
+              "containers": [
+                {
+                  "env": [
+                    {
+                      "name": "DATA_ROOT",
+                      "value": "/data"
+                    },
+                    {
+                      "name": "GOOGLE_CLOUD_PROJECT",
+                      "value": "paper2baseline"
+                    },
+                    {
+                      "name": "GOOGLE_CLOUD_LOCATION",
+                      "value": "global"
+                    }
+                  ],
+                  "envFrom": [
+                    {
+                      "configMapRef": {
+                        "name": "application-config"
+                      }
+                    }
+                  ],
+                  "image": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/dataset-agent:416a901983bc31c3ae25cde07293aa16cd34e76f",
+                  "imagePullPolicy": "IfNotPresent",
+                  "livenessProbe": {
+                    "failureThreshold": 6,
+                    "httpGet": {
+                      "path": "/health",
+                      "port": "http",
+                      "scheme": "HTTP"
+                    },
+                    "periodSeconds": 20,
+                    "successThreshold": 1,
+                    "timeoutSeconds": 5
+                  },
+                  "name": "dataset-agent",
+                  "ports": [
+                    {
+                      "containerPort": 8003,
+                      "name": "http",
+                      "protocol": "TCP"
+                    }
+                  ],
+                  "readinessProbe": {
+                    "failureThreshold": 3,
+                    "httpGet": {
+                      "path": "/health",
+                      "port": "http",
+                      "scheme": "HTTP"
+                    },
+                    "periodSeconds": 5,
+                    "successThreshold": 1,
+                    "timeoutSeconds": 3
+                  },
+                  "resources": {
+                    "limits": {
+                      "cpu": "2",
+                      "memory": "2Gi"
+                    },
+                    "requests": {
+                      "cpu": "150m",
+                      "memory": "384Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false
+                  },
+                  "startupProbe": {
+                    "failureThreshold": 60,
+                    "httpGet": {
+                      "path": "/health",
+                      "port": "http",
+                      "scheme": "HTTP"
+                    },
+                    "periodSeconds": 5,
+                    "successThreshold": 1,
+                    "timeoutSeconds": 1
+                  },
+                  "terminationMessagePath": "/dev/termination-log",
+                  "terminationMessagePolicy": "File",
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/data",
+                      "name": "shared-data"
+                    }
+                  ]
+                }
+              ],
+              "dnsPolicy": "ClusterFirst",
+              "nodeSelector": {
+                "paper2baseline.io/data-node": "true"
+              },
+              "restartPolicy": "Always",
+              "schedulerName": "default-scheduler",
+              "securityContext": {
+                "seccompProfile": {
+                  "type": "RuntimeDefault"
+                }
+              },
+              "serviceAccount": "model-runtime",
+              "serviceAccountName": "model-runtime",
+              "terminationGracePeriodSeconds": 600,
+              "volumes": [
+                {
+                  "csi": {
+                    "driver": "gcsfuse.csi.storage.gke.io",
+                    "volumeAttributes": {
+                      "bucketName": "paper2baseline-data-2026",
+                      "mountOptions": "implicit-dirs,only-dir=runtime,rename-dir-limit=10000,metadata-cache:ttl-secs:0,metadata-cache:negative-ttl-secs:0,kernel-list-cache-ttl-secs=0,file-mode=600,dir-mode=700",
+                      "skipCSIBucketAccessCheck": "true"
+                    }
+                  },
+                  "name": "shared-data"
+                }
+              ]
+            }
+          }
+        },
+        "status": {
+          "availableReplicas": 1,
+          "conditions": [
+            {
+              "lastTransitionTime": "2026-12-13T02:33:08Z",
+              "lastUpdateTime": "2026-12-13T02:33:08Z",
+              "message": "Deployment has minimum availability.",
+              "reason": "MinimumReplicasAvailable",
+              "status": "True",
+              "type": "Available"
+            },
+            {
+              "lastTransitionTime": "2026-12-13T02:10:32Z",
+              "lastUpdateTime": "2026-12-13T03:36:56Z",
+              "message": "ReplicaSet \"dataset-agent-7cbddf5445\" has successfully progressed.",
+              "reason": "NewReplicaSetAvailable",
+              "status": "True",
+              "type": "Progressing"
+            }
+          ],
+          "observedGeneration": 7,
+          "readyReplicas": 1,
+          "replicas": 1,
+          "terminatingReplicas": 0,
+          "updatedReplicas": 1
+        }
+      },
+      {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+          "annotations": {
+            "deployment.kubernetes.io/revision": "2"
+          },
+          "creationTimestamp": "2026-12-13T02:10:31Z",
+          "generation": 2,
+          "labels": {
+            "app.kubernetes.io/part-of": "paper2baseline"
+          },
+          "name": "frontend",
+          "namespace": "paper2baseline",
+          "resourceVersion": "1797129052659391020",
+          "uid": "63736508-553d-4c8c-a5e3-3fa1ab94a0cf"
+        },
+        "spec": {
+          "progressDeadlineSeconds": 600,
+          "replicas": 1,
+          "revisionHistoryLimit": 3,
+          "selector": {
+            "matchLabels": {
+              "app.kubernetes.io/name": "frontend"
+            }
+          },
+          "strategy": {
+            "rollingUpdate": {
+              "maxSurge": 1,
+              "maxUnavailable": 0
+            },
+            "type": "RollingUpdate"
+          },
+          "template": {
+            "metadata": {
+              "labels": {
+                "app.kubernetes.io/name": "frontend",
+                "app.kubernetes.io/part-of": "paper2baseline"
+              }
+            },
+            "spec": {
+              "automountServiceAccountToken": false,
+              "containers": [
+                {
+                  "env": [
+                    {
+                      "name": "BACKEND_URL",
+                      "value": "http://agent-backend:8000"
+                    },
+                    {
+                      "name": "PORT",
+                      "value": "8501"
+                    }
+                  ],
+                  "image": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/frontend:416a901983bc31c3ae25cde07293aa16cd34e76f",
+                  "imagePullPolicy": "IfNotPresent",
+                  "livenessProbe": {
+                    "failureThreshold": 6,
+                    "httpGet": {
+                      "path": "/healthz",
+                      "port": "http",
+                      "scheme": "HTTP"
+                    },
+                    "periodSeconds": 20,
+                    "successThreshold": 1,
+                    "timeoutSeconds": 5
+                  },
+                  "name": "frontend",
+                  "ports": [
+                    {
+                      "containerPort": 8501,
+                      "name": "http",
+                      "protocol": "TCP"
+                    }
+                  ],
+                  "readinessProbe": {
+                    "failureThreshold": 3,
+                    "httpGet": {
+                      "path": "/healthz",
+                      "port": "http",
+                      "scheme": "HTTP"
+                    },
+                    "periodSeconds": 5,
+                    "successThreshold": 1,
+                    "timeoutSeconds": 3
+                  },
+                  "resources": {
+                    "limits": {
+                      "cpu": "1",
+                      "memory": "1Gi"
+                    },
+                    "requests": {
+                      "cpu": "100m",
+                      "memory": "256Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false
+                  },
+                  "startupProbe": {
+                    "failureThreshold": 60,
+                    "httpGet": {
+                      "path": "/healthz",
+                      "port": "http",
+                      "scheme": "HTTP"
+                    },
+                    "periodSeconds": 5,
+                    "successThreshold": 1,
+                    "timeoutSeconds": 1
+                  },
+                  "terminationMessagePath": "/dev/termination-log",
+                  "terminationMessagePolicy": "File"
+                }
+              ],
+              "dnsPolicy": "ClusterFirst",
+              "restartPolicy": "Always",
+              "schedulerName": "default-scheduler",
+              "securityContext": {
+                "seccompProfile": {
+                  "type": "RuntimeDefault"
+                }
+              },
+              "serviceAccount": "frontend",
+              "serviceAccountName": "frontend",
+              "terminationGracePeriodSeconds": 600
+            }
+          }
+        },
+        "status": {
+          "availableReplicas": 1,
+          "conditions": [
+            {
+              "lastTransitionTime": "2026-12-13T02:11:12Z",
+              "lastUpdateTime": "2026-12-13T02:11:12Z",
+              "message": "Deployment has minimum availability.",
+              "reason": "MinimumReplicasAvailable",
+              "status": "True",
+              "type": "Available"
+            },
+            {
+              "lastTransitionTime": "2026-12-13T02:10:31Z",
+              "lastUpdateTime": "2026-12-13T02:30:51Z",
+              "message": "ReplicaSet \"frontend-6bf7b5f8fc\" has successfully progressed.",
+              "reason": "NewReplicaSetAvailable",
+              "status": "True",
+              "type": "Progressing"
+            }
+          ],
+          "observedGeneration": 2,
+          "readyReplicas": 1,
+          "replicas": 1,
+          "terminatingReplicas": 0,
+          "updatedReplicas": 1
+        }
+      },
+      {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+          "annotations": {
+            "deployment.kubernetes.io/revision": "4"
+          },
+          "creationTimestamp": "2026-12-13T02:10:32Z",
+          "generation": 4,
+          "labels": {
+            "app.kubernetes.io/part-of": "paper2baseline"
+          },
+          "name": "paper-processor",
+          "namespace": "paper2baseline",
+          "resourceVersion": "1797133021960271021",
+          "uid": "d42226b8-4dc1-47f2-98b9-1b8e4877e95f"
+        },
+        "spec": {
+          "progressDeadlineSeconds": 600,
+          "replicas": 1,
+          "revisionHistoryLimit": 3,
+          "selector": {
+            "matchLabels": {
+              "app.kubernetes.io/name": "paper-processor"
+            }
+          },
+          "strategy": {
+            "rollingUpdate": {
+              "maxSurge": 1,
+              "maxUnavailable": 0
+            },
+            "type": "RollingUpdate"
+          },
+          "template": {
+            "metadata": {
+              "annotations": {
+                "gke-gcsfuse/cpu-limit": "1",
+                "gke-gcsfuse/cpu-request": "100m",
+                "gke-gcsfuse/ephemeral-storage-limit": "2Gi",
+                "gke-gcsfuse/ephemeral-storage-request": "256Mi",
+                "gke-gcsfuse/memory-limit": "512Mi",
+                "gke-gcsfuse/memory-request": "128Mi",
+                "gke-gcsfuse/volumes": "true",
+                "kubectl.kubernetes.io/restartedAt": "2026-12-12T21:24:13-05:00"
+              },
+              "labels": {
+                "app.kubernetes.io/name": "paper-processor",
+                "app.kubernetes.io/part-of": "paper2baseline"
+              }
+            },
+            "spec": {
+              "automountServiceAccountToken": false,
+              "containers": [
+                {
+                  "env": [
+                    {
+                      "name": "AGENT1_UNIT_MODEL",
+                      "valueFrom": {
+                        "configMapKeyRef": {
+                          "key": "AGENT1_UNIT_MODEL",
+                          "name": "approved-model"
+                        }
+                      }
+                    },
+                    {
+                      "name": "DATA_ROOT",
+                      "value": "/data"
+                    },
+                    {
+                      "name": "GOOGLE_CLOUD_PROJECT",
+                      "value": "paper2baseline"
+                    },
+                    {
+                      "name": "GOOGLE_CLOUD_LOCATION",
+                      "value": "global"
+                    }
+                  ],
+                  "envFrom": [
+                    {
+                      "configMapRef": {
+                        "name": "application-config"
+                      }
+                    }
+                  ],
+                  "image": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/paper-processor:416a901983bc31c3ae25cde07293aa16cd34e76f",
+                  "imagePullPolicy": "IfNotPresent",
+                  "livenessProbe": {
+                    "failureThreshold": 6,
+                    "httpGet": {
+                      "path": "/health",
+                      "port": "http",
+                      "scheme": "HTTP"
+                    },
+                    "periodSeconds": 20,
+                    "successThreshold": 1,
+                    "timeoutSeconds": 5
+                  },
+                  "name": "paper-processor",
+                  "ports": [
+                    {
+                      "containerPort": 8001,
+                      "name": "http",
+                      "protocol": "TCP"
+                    }
+                  ],
+                  "readinessProbe": {
+                    "failureThreshold": 3,
+                    "httpGet": {
+                      "path": "/health",
+                      "port": "http",
+                      "scheme": "HTTP"
+                    },
+                    "periodSeconds": 5,
+                    "successThreshold": 1,
+                    "timeoutSeconds": 3
+                  },
+                  "resources": {
+                    "limits": {
+                      "cpu": "2",
+                      "memory": "2Gi"
+                    },
+                    "requests": {
+                      "cpu": "200m",
+                      "memory": "384Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false
+                  },
+                  "startupProbe": {
+                    "failureThreshold": 60,
+                    "httpGet": {
+                      "path": "/health",
+                      "port": "http",
+                      "scheme": "HTTP"
+                    },
+                    "periodSeconds": 5,
+                    "successThreshold": 1,
+                    "timeoutSeconds": 1
+                  },
+                  "terminationMessagePath": "/dev/termination-log",
+                  "terminationMessagePolicy": "File",
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/data",
+                      "name": "shared-data"
+                    }
+                  ]
+                }
+              ],
+              "dnsPolicy": "ClusterFirst",
+              "nodeSelector": {
+                "paper2baseline.io/data-node": "true"
+              },
+              "restartPolicy": "Always",
+              "schedulerName": "default-scheduler",
+              "securityContext": {
+                "seccompProfile": {
+                  "type": "RuntimeDefault"
+                }
+              },
+              "serviceAccount": "model-runtime",
+              "serviceAccountName": "model-runtime",
+              "terminationGracePeriodSeconds": 600,
+              "volumes": [
+                {
+                  "csi": {
+                    "driver": "gcsfuse.csi.storage.gke.io",
+                    "volumeAttributes": {
+                      "bucketName": "paper2baseline-data-2026",
+                      "mountOptions": "implicit-dirs,only-dir=runtime,rename-dir-limit=10000,metadata-cache:ttl-secs:0,metadata-cache:negative-ttl-secs:0,kernel-list-cache-ttl-secs=0,file-mode=600,dir-mode=700",
+                      "skipCSIBucketAccessCheck": "true"
+                    }
+                  },
+                  "name": "shared-data"
+                }
+              ]
+            }
+          }
+        },
+        "status": {
+          "availableReplicas": 1,
+          "conditions": [
+            {
+              "lastTransitionTime": "2026-12-13T02:12:13Z",
+              "lastUpdateTime": "2026-12-13T02:12:13Z",
+              "message": "Deployment has minimum availability.",
+              "reason": "MinimumReplicasAvailable",
+              "status": "True",
+              "type": "Available"
+            },
+            {
+              "lastTransitionTime": "2026-12-13T02:10:32Z",
+              "lastUpdateTime": "2026-12-13T03:37:00Z",
+              "message": "ReplicaSet \"paper-processor-6878f66765\" has successfully progressed.",
+              "reason": "NewReplicaSetAvailable",
+              "status": "True",
+              "type": "Progressing"
+            }
+          ],
+          "observedGeneration": 4,
+          "readyReplicas": 1,
+          "replicas": 1,
+          "terminatingReplicas": 0,
+          "updatedReplicas": 1
+        }
+      },
+      {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+          "annotations": {
+            "deployment.kubernetes.io/revision": "3"
+          },
+          "creationTimestamp": "2026-12-13T02:10:33Z",
+          "generation": 3,
+          "labels": {
+            "app.kubernetes.io/part-of": "paper2baseline"
+          },
+          "name": "runner",
+          "namespace": "paper2baseline",
+          "resourceVersion": "1797133017738863005",
+          "uid": "04a0f567-46db-4bcc-9940-317cba9e8761"
+        },
+        "spec": {
+          "progressDeadlineSeconds": 600,
+          "replicas": 1,
+          "revisionHistoryLimit": 3,
+          "selector": {
+            "matchLabels": {
+              "app.kubernetes.io/name": "runner"
+            }
+          },
+          "strategy": {
+            "type": "Recreate"
+          },
+          "template": {
+            "metadata": {
+              "annotations": {
+                "gke-gcsfuse/cpu-limit": "1",
+                "gke-gcsfuse/cpu-request": "100m",
+                "gke-gcsfuse/ephemeral-storage-limit": "2Gi",
+                "gke-gcsfuse/ephemeral-storage-request": "256Mi",
+                "gke-gcsfuse/memory-limit": "512Mi",
+                "gke-gcsfuse/memory-request": "128Mi",
+                "gke-gcsfuse/volumes": "true"
+              },
+              "labels": {
+                "app.kubernetes.io/name": "runner",
+                "app.kubernetes.io/part-of": "paper2baseline"
+              }
+            },
+            "spec": {
+              "automountServiceAccountToken": false,
+              "containers": [
+                {
+                  "env": [
+                    {
+                      "name": "DATA_ROOT",
+                      "value": "/data"
+                    },
+                    {
+                      "name": "RUNNER_SANDBOX_USER",
+                      "value": "sandbox"
+                    },
+                    {
+                      "name": "RUNNER_WORK_DIR",
+                      "value": "/work"
+                    },
+                    {
+                      "name": "RUNNER_BASE_PYTHON",
+                      "value": "/usr/local/bin/python3"
+                    },
+                    {
+                      "name": "RUNNER_MEMORY_MB",
+                      "value": "2048"
+                    }
+                  ],
+                  "image": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/runner:416a901983bc31c3ae25cde07293aa16cd34e76f",
+                  "imagePullPolicy": "IfNotPresent",
+                  "livenessProbe": {
+                    "failureThreshold": 6,
+                    "httpGet": {
+                      "path": "/health",
+                      "port": "http",
+                      "scheme": "HTTP"
+                    },
+                    "periodSeconds": 20,
+                    "successThreshold": 1,
+                    "timeoutSeconds": 5
+                  },
+                  "name": "runner",
+                  "ports": [
+                    {
+                      "containerPort": 8002,
+                      "name": "http",
+                      "protocol": "TCP"
+                    }
+                  ],
+                  "readinessProbe": {
+                    "failureThreshold": 3,
+                    "httpGet": {
+                      "path": "/health",
+                      "port": "http",
+                      "scheme": "HTTP"
+                    },
+                    "periodSeconds": 5,
+                    "successThreshold": 1,
+                    "timeoutSeconds": 3
+                  },
+                  "resources": {
+                    "limits": {
+                      "cpu": "2",
+                      "memory": "3Gi"
+                    },
+                    "requests": {
+                      "cpu": "300m",
+                      "memory": "768Mi"
+                    }
+                  },
+                  "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "capabilities": {
+                      "add": [
+                        "CHOWN",
+                        "DAC_OVERRIDE",
+                        "SETUID",
+                        "SETGID"
+                      ],
+                      "drop": [
+                        "ALL"
+                      ]
+                    }
+                  },
+                  "startupProbe": {
+                    "failureThreshold": 60,
+                    "httpGet": {
+                      "path": "/health",
+                      "port": "http",
+                      "scheme": "HTTP"
+                    },
+                    "periodSeconds": 5,
+                    "successThreshold": 1,
+                    "timeoutSeconds": 1
+                  },
+                  "terminationMessagePath": "/dev/termination-log",
+                  "terminationMessagePolicy": "File",
+                  "volumeMounts": [
+                    {
+                      "mountPath": "/data",
+                      "name": "shared-data"
+                    },
+                    {
+                      "mountPath": "/work",
+                      "name": "scratch"
+                    }
+                  ]
+                }
+              ],
+              "dnsPolicy": "ClusterFirst",
+              "nodeSelector": {
+                "paper2baseline.io/data-node": "true"
+              },
+              "restartPolicy": "Always",
+              "schedulerName": "default-scheduler",
+              "securityContext": {
+                "seccompProfile": {
+                  "type": "RuntimeDefault"
+                }
+              },
+              "serviceAccount": "runner",
+              "serviceAccountName": "runner",
+              "terminationGracePeriodSeconds": 600,
+              "volumes": [
+                {
+                  "csi": {
+                    "driver": "gcsfuse.csi.storage.gke.io",
+                    "volumeAttributes": {
+                      "bucketName": "paper2baseline-data-2026",
+                      "mountOptions": "implicit-dirs,only-dir=runtime,rename-dir-limit=10000,metadata-cache:ttl-secs:0,metadata-cache:negative-ttl-secs:0,kernel-list-cache-ttl-secs=0,file-mode=600,dir-mode=700",
+                      "skipCSIBucketAccessCheck": "true"
+                    }
+                  },
+                  "name": "shared-data"
+                },
+                {
+                  "emptyDir": {
+                    "sizeLimit": "3Gi"
+                  },
+                  "name": "scratch"
+                }
+              ]
+            }
+          }
+        },
+        "status": {
+          "availableReplicas": 1,
+          "conditions": [
+            {
+              "lastTransitionTime": "2026-12-13T03:36:57Z",
+              "lastUpdateTime": "2026-12-13T03:36:57Z",
+              "message": "Deployment has minimum availability.",
+              "reason": "MinimumReplicasAvailable",
+              "status": "True",
+              "type": "Available"
+            },
+            {
+              "lastTransitionTime": "2026-12-13T02:10:33Z",
+              "lastUpdateTime": "2026-12-13T03:36:57Z",
+              "message": "ReplicaSet \"runner-66b4854554\" has successfully progressed.",
+              "reason": "NewReplicaSetAvailable",
+              "status": "True",
+              "type": "Progressing"
+            }
+          ],
+          "observedGeneration": 3,
+          "readyReplicas": 1,
+          "replicas": 1,
+          "terminatingReplicas": 0,
+          "updatedReplicas": 1
+        }
+      }
+    ],
+    "kind": "List",
+    "metadata": {
+      "resourceVersion": ""
+    }
+  },
+  "pods": {
+    "apiVersion": "v1",
+    "items": [
+      {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {
+          "annotations": {
+            "gke-gcsfuse/cpu-limit": "1",
+            "gke-gcsfuse/cpu-request": "100m",
+            "gke-gcsfuse/ephemeral-storage-limit": "2Gi",
+            "gke-gcsfuse/ephemeral-storage-request": "256Mi",
+            "gke-gcsfuse/memory-limit": "512Mi",
+            "gke-gcsfuse/memory-request": "128Mi",
+            "gke-gcsfuse/volumes": "true"
+          },
+          "creationTimestamp": "2026-12-13T03:33:54Z",
+          "generateName": "agent-backend-6445c4c846-",
+          "generation": 1,
+          "labels": {
+            "app.kubernetes.io/name": "agent-backend",
+            "app.kubernetes.io/part-of": "paper2baseline",
+            "pod-template-hash": "6445c4c846",
+            "topology.kubernetes.io/region": "us-central1",
+            "topology.kubernetes.io/zone": "us-central1-a"
+          },
+          "name": "agent-backend-6445c4c846-xk5kf",
+          "namespace": "paper2baseline",
+          "ownerReferences": [
+            {
+              "apiVersion": "apps/v1",
+              "blockOwnerDeletion": true,
+              "controller": true,
+              "kind": "ReplicaSet",
+              "name": "agent-backend-6445c4c846",
+              "uid": "c63f5b2e-e5e1-45a9-8d62-832a425e70c8"
+            }
+          ],
+          "resourceVersion": "1797133015183455009",
+          "uid": "bfd5e34e-6261-4e67-97e2-3e989b4ae92b"
+        },
+        "spec": {
+          "automountServiceAccountToken": false,
+          "containers": [
+            {
+              "env": [
+                {
+                  "name": "DATA_ROOT",
+                  "value": "/data"
+                },
+                {
+                  "name": "GOOGLE_CLOUD_PROJECT",
+                  "value": "paper2baseline"
+                },
+                {
+                  "name": "GOOGLE_CLOUD_LOCATION",
+                  "value": "global"
+                },
+                {
+                  "name": "PAPER_PROCESSOR_URL",
+                  "value": "http://paper-processor:8001"
+                },
+                {
+                  "name": "DATASET_AGENT_URL",
+                  "value": "http://dataset-agent:8003"
+                },
+                {
+                  "name": "RUNNER_URL",
+                  "value": "http://runner:8002"
+                },
+                {
+                  "name": "AGENT4_GOOGLE_AUTH",
+                  "value": "false"
+                },
+                {
+                  "name": "PAPER_PROCESSOR_TIMEOUT",
+                  "value": "900"
+                }
+              ],
+              "envFrom": [
+                {
+                  "configMapRef": {
+                    "name": "application-config"
+                  }
+                },
+                {
+                  "secretRef": {
+                    "name": "application-secrets",
+                    "optional": true
+                  }
+                }
+              ],
+              "image": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/agent-backend:416a901983bc31c3ae25cde07293aa16cd34e76f",
+              "imagePullPolicy": "IfNotPresent",
+              "livenessProbe": {
+                "failureThreshold": 6,
+                "httpGet": {
+                  "path": "/health",
+                  "port": "http",
+                  "scheme": "HTTP"
+                },
+                "periodSeconds": 20,
+                "successThreshold": 1,
+                "timeoutSeconds": 5
+              },
+              "name": "agent-backend",
+              "ports": [
+                {
+                  "containerPort": 8000,
+                  "name": "http",
+                  "protocol": "TCP"
+                }
+              ],
+              "readinessProbe": {
+                "failureThreshold": 3,
+                "httpGet": {
+                  "path": "/health",
+                  "port": "http",
+                  "scheme": "HTTP"
+                },
+                "periodSeconds": 5,
+                "successThreshold": 1,
+                "timeoutSeconds": 3
+              },
+              "resources": {
+                "limits": {
+                  "cpu": "1",
+                  "memory": "1Gi"
+                },
+                "requests": {
+                  "cpu": "100m",
+                  "memory": "256Mi"
+                }
+              },
+              "securityContext": {
+                "allowPrivilegeEscalation": false
+              },
+              "startupProbe": {
+                "failureThreshold": 60,
+                "httpGet": {
+                  "path": "/health",
+                  "port": "http",
+                  "scheme": "HTTP"
+                },
+                "periodSeconds": 5,
+                "successThreshold": 1,
+                "timeoutSeconds": 1
+              },
+              "terminationMessagePath": "/dev/termination-log",
+              "terminationMessagePolicy": "File",
+              "volumeMounts": [
+                {
+                  "mountPath": "/data",
+                  "name": "shared-data"
+                }
+              ]
+            }
+          ],
+          "dnsPolicy": "ClusterFirst",
+          "enableServiceLinks": true,
+          "initContainers": [
+            {
+              "args": [
+                "--v=5"
+              ],
+              "env": [
+                {
+                  "name": "NATIVE_SIDECAR",
+                  "value": "TRUE"
+                }
+              ],
+              "image": "us-central1-artifactregistry.gcr.io/gke-release/gke-release/gcs-fuse-csi-driver-sidecar-mounter:v1.23.37-gke.3@sha256:38bc276bb61722c492721d4827259d1275009eebc23d8fbef3bd3f0fa3808d79",
+              "imagePullPolicy": "IfNotPresent",
+              "name": "gke-gcsfuse-sidecar",
+              "resources": {
+                "limits": {
+                  "cpu": "1",
+                  "ephemeral-storage": "2Gi",
+                  "memory": "512Mi"
+                },
+                "requests": {
+                  "cpu": "100m",
+                  "ephemeral-storage": "256Mi",
+                  "memory": "128Mi"
+                }
+              },
+              "restartPolicy": "Always",
+              "securityContext": {
+                "allowPrivilegeEscalation": false,
+                "capabilities": {
+                  "drop": [
+                    "ALL"
+                  ]
+                },
+                "readOnlyRootFilesystem": true,
+                "runAsGroup": 65534,
+                "runAsNonRoot": true,
+                "runAsUser": 65534,
+                "seccompProfile": {
+                  "type": "RuntimeDefault"
+                }
+              },
+              "terminationMessagePath": "/dev/termination-log",
+              "terminationMessagePolicy": "File",
+              "volumeMounts": [
+                {
+                  "mountPath": "/gcsfuse-tmp",
+                  "name": "gke-gcsfuse-tmp"
+                },
+                {
+                  "mountPath": "/gcsfuse-buffer",
+                  "name": "gke-gcsfuse-buffer"
+                },
+                {
+                  "mountPath": "/gcsfuse-cache",
+                  "name": "gke-gcsfuse-cache"
+                }
+              ]
+            }
+          ],
+          "nodeName": "gke-paper2baseline-ms5-default-pool-bc90de29-6cp1",
+          "nodeSelector": {
+            "paper2baseline.io/data-node": "true"
+          },
+          "preemptionPolicy": "PreemptLowerPriority",
+          "priority": 0,
+          "restartPolicy": "Always",
+          "schedulerName": "default-scheduler",
+          "securityContext": {
+            "seccompProfile": {
+              "type": "RuntimeDefault"
+            }
+          },
+          "serviceAccount": "model-runtime",
+          "serviceAccountName": "model-runtime",
+          "terminationGracePeriodSeconds": 600,
+          "tolerations": [
+            {
+              "effect": "NoExecute",
+              "key": "node.kubernetes.io/not-ready",
+              "operator": "Exists",
+              "tolerationSeconds": 300
+            },
+            {
+              "effect": "NoExecute",
+              "key": "node.kubernetes.io/unreachable",
+              "operator": "Exists",
+              "tolerationSeconds": 300
+            }
+          ],
+          "volumes": [
+            {
+              "emptyDir": {},
+              "name": "gke-gcsfuse-buffer"
+            },
+            {
+              "emptyDir": {},
+              "name": "gke-gcsfuse-cache"
+            },
+            {
+              "emptyDir": {},
+              "name": "gke-gcsfuse-tmp"
+            },
+            {
+              "csi": {
+                "driver": "gcsfuse.csi.storage.gke.io",
+                "volumeAttributes": {
+                  "bucketName": "paper2baseline-data-2026",
+                  "mountOptions": "implicit-dirs,only-dir=runtime,rename-dir-limit=10000,metadata-cache:ttl-secs:0,metadata-cache:negative-ttl-secs:0,kernel-list-cache-ttl-secs=0,file-mode=600,dir-mode=700",
+                  "skipCSIBucketAccessCheck": "true"
+                }
+              },
+              "name": "shared-data"
+            }
+          ]
+        },
+        "status": {
+          "allocatedResources": {
+            "cpu": "200m",
+            "ephemeral-storage": "256Mi",
+            "memory": "384Mi"
+          },
+          "conditions": [
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T03:33:55Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "PodReadyToStartContainers"
+            },
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T03:33:58Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "Initialized"
+            },
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T03:36:55Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "Ready"
+            },
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T03:36:55Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "ContainersReady"
+            },
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T03:33:54Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "PodScheduled"
+            }
+          ],
+          "containerStatuses": [
+            {
+              "allocatedResources": {
+                "cpu": "100m",
+                "memory": "256Mi"
+              },
+              "containerID": "containerd://59d1f46218e6c1bba90cc8bd1089c3961be5428ca68eb9d9c508c2ee8360d689",
+              "image": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/agent-backend:2d4f3b3767eb59aa78e3cb11e23285058487307b",
+              "imageID": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/agent-backend@sha256:079ed3cc1e3a88f370ef08cade135158b9df7464e5b466874c801f0bd6b2033d",
+              "lastState": {},
+              "name": "agent-backend",
+              "ready": true,
+              "resources": {
+                "limits": {
+                  "cpu": "1",
+                  "memory": "1Gi"
+                },
+                "requests": {
+                  "cpu": "100m",
+                  "memory": "256Mi"
+                }
+              },
+              "restartCount": 0,
+              "started": true,
+              "state": {
+                "running": {
+                  "startedAt": "2026-12-13T03:36:49Z"
+                }
+              },
+              "user": {
+                "linux": {
+                  "gid": 0,
+                  "supplementalGroups": [
+                    0
+                  ],
+                  "uid": 0
+                }
+              },
+              "volumeMounts": [
+                {
+                  "mountPath": "/data",
+                  "name": "shared-data"
+                }
+              ]
+            }
+          ],
+          "hostIP": "10.128.0.3",
+          "hostIPs": [
+            {
+              "ip": "10.128.0.3"
+            }
+          ],
+          "initContainerStatuses": [
+            {
+              "allocatedResources": {
+                "cpu": "100m",
+                "ephemeral-storage": "256Mi",
+                "memory": "128Mi"
+              },
+              "containerID": "containerd://ee5c33b0cb774d39c3d7a4a2bc0c12a87cfc2aa403d89e133baff2ffb478a767",
+              "image": "sha256:bf4c0e22b5a96df8011c39535cd692810dc210c8f913d033b0ab6244d7c72dec",
+              "imageID": "us-central1-artifactregistry.gcr.io/gke-release/gke-release/gcs-fuse-csi-driver-sidecar-mounter@sha256:38bc276bb61722c492721d4827259d1275009eebc23d8fbef3bd3f0fa3808d79",
+              "lastState": {},
+              "name": "gke-gcsfuse-sidecar",
+              "ready": true,
+              "resources": {
+                "limits": {
+                  "cpu": "1",
+                  "ephemeral-storage": "2Gi",
+                  "memory": "512Mi"
+                },
+                "requests": {
+                  "cpu": "100m",
+                  "ephemeral-storage": "256Mi",
+                  "memory": "128Mi"
+                }
+              },
+              "restartCount": 0,
+              "started": true,
+              "state": {
+                "running": {
+                  "startedAt": "2026-12-13T03:33:58Z"
+                }
+              },
+              "user": {
+                "linux": {
+                  "gid": 65534,
+                  "supplementalGroups": [
+                    65534
+                  ],
+                  "uid": 65534
+                }
+              },
+              "volumeMounts": [
+                {
+                  "mountPath": "/gcsfuse-tmp",
+                  "name": "gke-gcsfuse-tmp"
+                },
+                {
+                  "mountPath": "/gcsfuse-buffer",
+                  "name": "gke-gcsfuse-buffer"
+                },
+                {
+                  "mountPath": "/gcsfuse-cache",
+                  "name": "gke-gcsfuse-cache"
+                }
+              ]
+            }
+          ],
+          "observedGeneration": 1,
+          "phase": "Running",
+          "podIP": "10.4.0.31",
+          "podIPs": [
+            {
+              "ip": "10.4.0.31"
+            }
+          ],
+          "qosClass": "Burstable",
+          "resources": {
+            "limits": {
+              "cpu": "2",
+              "memory": "1536Mi"
+            },
+            "requests": {
+              "cpu": "181m",
+              "memory": "384Mi"
+            }
+          },
+          "startTime": "2026-12-13T03:33:54Z"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {
+          "annotations": {
+            "gke-gcsfuse/cpu-limit": "1",
+            "gke-gcsfuse/cpu-request": "100m",
+            "gke-gcsfuse/ephemeral-storage-limit": "2Gi",
+            "gke-gcsfuse/ephemeral-storage-request": "256Mi",
+            "gke-gcsfuse/memory-limit": "512Mi",
+            "gke-gcsfuse/memory-request": "128Mi",
+            "gke-gcsfuse/volumes": "true"
+          },
+          "creationTimestamp": "2026-12-13T03:33:55Z",
+          "generateName": "dataset-agent-7cbddf5445-",
+          "generation": 1,
+          "labels": {
+            "app.kubernetes.io/name": "dataset-agent",
+            "app.kubernetes.io/part-of": "paper2baseline",
+            "pod-template-hash": "7cbddf5445",
+            "topology.kubernetes.io/region": "us-central1",
+            "topology.kubernetes.io/zone": "us-central1-a"
+          },
+          "name": "dataset-agent-7cbddf5445-gwd9n",
+          "namespace": "paper2baseline",
+          "ownerReferences": [
+            {
+              "apiVersion": "apps/v1",
+              "blockOwnerDeletion": true,
+              "controller": true,
+              "kind": "ReplicaSet",
+              "name": "dataset-agent-7cbddf5445",
+              "uid": "3c546095-7d16-429a-990f-4763d663312b"
+            }
+          ],
+          "resourceVersion": "1797133015740639012",
+          "uid": "006b17cb-f262-4eeb-a737-e9cdac8ac981"
+        },
+        "spec": {
+          "automountServiceAccountToken": false,
+          "containers": [
+            {
+              "env": [
+                {
+                  "name": "DATA_ROOT",
+                  "value": "/data"
+                },
+                {
+                  "name": "GOOGLE_CLOUD_PROJECT",
+                  "value": "paper2baseline"
+                },
+                {
+                  "name": "GOOGLE_CLOUD_LOCATION",
+                  "value": "global"
+                }
+              ],
+              "envFrom": [
+                {
+                  "configMapRef": {
+                    "name": "application-config"
+                  }
+                }
+              ],
+              "image": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/dataset-agent:416a901983bc31c3ae25cde07293aa16cd34e76f",
+              "imagePullPolicy": "IfNotPresent",
+              "livenessProbe": {
+                "failureThreshold": 6,
+                "httpGet": {
+                  "path": "/health",
+                  "port": "http",
+                  "scheme": "HTTP"
+                },
+                "periodSeconds": 20,
+                "successThreshold": 1,
+                "timeoutSeconds": 5
+              },
+              "name": "dataset-agent",
+              "ports": [
+                {
+                  "containerPort": 8003,
+                  "name": "http",
+                  "protocol": "TCP"
+                }
+              ],
+              "readinessProbe": {
+                "failureThreshold": 3,
+                "httpGet": {
+                  "path": "/health",
+                  "port": "http",
+                  "scheme": "HTTP"
+                },
+                "periodSeconds": 5,
+                "successThreshold": 1,
+                "timeoutSeconds": 3
+              },
+              "resources": {
+                "limits": {
+                  "cpu": "2",
+                  "memory": "2Gi"
+                },
+                "requests": {
+                  "cpu": "150m",
+                  "memory": "384Mi"
+                }
+              },
+              "securityContext": {
+                "allowPrivilegeEscalation": false
+              },
+              "startupProbe": {
+                "failureThreshold": 60,
+                "httpGet": {
+                  "path": "/health",
+                  "port": "http",
+                  "scheme": "HTTP"
+                },
+                "periodSeconds": 5,
+                "successThreshold": 1,
+                "timeoutSeconds": 1
+              },
+              "terminationMessagePath": "/dev/termination-log",
+              "terminationMessagePolicy": "File",
+              "volumeMounts": [
+                {
+                  "mountPath": "/data",
+                  "name": "shared-data"
+                }
+              ]
+            }
+          ],
+          "dnsPolicy": "ClusterFirst",
+          "enableServiceLinks": true,
+          "initContainers": [
+            {
+              "args": [
+                "--v=5"
+              ],
+              "env": [
+                {
+                  "name": "NATIVE_SIDECAR",
+                  "value": "TRUE"
+                }
+              ],
+              "image": "us-central1-artifactregistry.gcr.io/gke-release/gke-release/gcs-fuse-csi-driver-sidecar-mounter:v1.23.37-gke.3@sha256:38bc276bb61722c492721d4827259d1275009eebc23d8fbef3bd3f0fa3808d79",
+              "imagePullPolicy": "IfNotPresent",
+              "name": "gke-gcsfuse-sidecar",
+              "resources": {
+                "limits": {
+                  "cpu": "1",
+                  "ephemeral-storage": "2Gi",
+                  "memory": "512Mi"
+                },
+                "requests": {
+                  "cpu": "100m",
+                  "ephemeral-storage": "256Mi",
+                  "memory": "128Mi"
+                }
+              },
+              "restartPolicy": "Always",
+              "securityContext": {
+                "allowPrivilegeEscalation": false,
+                "capabilities": {
+                  "drop": [
+                    "ALL"
+                  ]
+                },
+                "readOnlyRootFilesystem": true,
+                "runAsGroup": 65534,
+                "runAsNonRoot": true,
+                "runAsUser": 65534,
+                "seccompProfile": {
+                  "type": "RuntimeDefault"
+                }
+              },
+              "terminationMessagePath": "/dev/termination-log",
+              "terminationMessagePolicy": "File",
+              "volumeMounts": [
+                {
+                  "mountPath": "/gcsfuse-tmp",
+                  "name": "gke-gcsfuse-tmp"
+                },
+                {
+                  "mountPath": "/gcsfuse-buffer",
+                  "name": "gke-gcsfuse-buffer"
+                },
+                {
+                  "mountPath": "/gcsfuse-cache",
+                  "name": "gke-gcsfuse-cache"
+                }
+              ]
+            }
+          ],
+          "nodeName": "gke-paper2baseline-ms5-default-pool-bc90de29-6cp1",
+          "nodeSelector": {
+            "paper2baseline.io/data-node": "true"
+          },
+          "preemptionPolicy": "PreemptLowerPriority",
+          "priority": 0,
+          "restartPolicy": "Always",
+          "schedulerName": "default-scheduler",
+          "securityContext": {
+            "seccompProfile": {
+              "type": "RuntimeDefault"
+            }
+          },
+          "serviceAccount": "model-runtime",
+          "serviceAccountName": "model-runtime",
+          "terminationGracePeriodSeconds": 600,
+          "tolerations": [
+            {
+              "effect": "NoExecute",
+              "key": "node.kubernetes.io/not-ready",
+              "operator": "Exists",
+              "tolerationSeconds": 300
+            },
+            {
+              "effect": "NoExecute",
+              "key": "node.kubernetes.io/unreachable",
+              "operator": "Exists",
+              "tolerationSeconds": 300
+            }
+          ],
+          "volumes": [
+            {
+              "emptyDir": {},
+              "name": "gke-gcsfuse-cache"
+            },
+            {
+              "emptyDir": {},
+              "name": "gke-gcsfuse-tmp"
+            },
+            {
+              "emptyDir": {},
+              "name": "gke-gcsfuse-buffer"
+            },
+            {
+              "csi": {
+                "driver": "gcsfuse.csi.storage.gke.io",
+                "volumeAttributes": {
+                  "bucketName": "paper2baseline-data-2026",
+                  "mountOptions": "implicit-dirs,only-dir=runtime,rename-dir-limit=10000,metadata-cache:ttl-secs:0,metadata-cache:negative-ttl-secs:0,kernel-list-cache-ttl-secs=0,file-mode=600,dir-mode=700",
+                  "skipCSIBucketAccessCheck": "true"
+                }
+              },
+              "name": "shared-data"
+            }
+          ]
+        },
+        "status": {
+          "allocatedResources": {
+            "cpu": "250m",
+            "ephemeral-storage": "256Mi",
+            "memory": "512Mi"
+          },
+          "conditions": [
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T03:33:56Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "PodReadyToStartContainers"
+            },
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T03:33:58Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "Initialized"
+            },
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T03:36:55Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "Ready"
+            },
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T03:36:55Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "ContainersReady"
+            },
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T03:33:55Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "PodScheduled"
+            }
+          ],
+          "containerStatuses": [
+            {
+              "allocatedResources": {
+                "cpu": "150m",
+                "memory": "384Mi"
+              },
+              "containerID": "containerd://c9cad95f910200080dccfa0855b1e8aaae15a187c13a5ebdbe17067c16203143",
+              "image": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/dataset-agent:2d4f3b3767eb59aa78e3cb11e23285058487307b",
+              "imageID": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/dataset-agent@sha256:52982c9f5a7d9627497e8a8195530e395e952be655ed75512fe63c197e9f07a7",
+              "lastState": {},
+              "name": "dataset-agent",
+              "ready": true,
+              "resources": {
+                "limits": {
+                  "cpu": "2",
+                  "memory": "2Gi"
+                },
+                "requests": {
+                  "cpu": "150m",
+                  "memory": "384Mi"
+                }
+              },
+              "restartCount": 0,
+              "started": true,
+              "state": {
+                "running": {
+                  "startedAt": "2026-12-13T03:36:49Z"
+                }
+              },
+              "user": {
+                "linux": {
+                  "gid": 0,
+                  "supplementalGroups": [
+                    0
+                  ],
+                  "uid": 0
+                }
+              },
+              "volumeMounts": [
+                {
+                  "mountPath": "/data",
+                  "name": "shared-data"
+                }
+              ]
+            }
+          ],
+          "hostIP": "10.128.0.3",
+          "hostIPs": [
+            {
+              "ip": "10.128.0.3"
+            }
+          ],
+          "initContainerStatuses": [
+            {
+              "allocatedResources": {
+                "cpu": "100m",
+                "ephemeral-storage": "256Mi",
+                "memory": "128Mi"
+              },
+              "containerID": "containerd://1bb4877367556dbf6ab96655aa5894b65cefafa2620415db92d7457166b70bf5",
+              "image": "sha256:bf4c0e22b5a96df8011c39535cd692810dc210c8f913d033b0ab6244d7c72dec",
+              "imageID": "us-central1-artifactregistry.gcr.io/gke-release/gke-release/gcs-fuse-csi-driver-sidecar-mounter@sha256:38bc276bb61722c492721d4827259d1275009eebc23d8fbef3bd3f0fa3808d79",
+              "lastState": {},
+              "name": "gke-gcsfuse-sidecar",
+              "ready": true,
+              "resources": {
+                "limits": {
+                  "cpu": "1",
+                  "ephemeral-storage": "2Gi",
+                  "memory": "512Mi"
+                },
+                "requests": {
+                  "cpu": "100m",
+                  "ephemeral-storage": "256Mi",
+                  "memory": "128Mi"
+                }
+              },
+              "restartCount": 0,
+              "started": true,
+              "state": {
+                "running": {
+                  "startedAt": "2026-12-13T03:33:58Z"
+                }
+              },
+              "user": {
+                "linux": {
+                  "gid": 65534,
+                  "supplementalGroups": [
+                    65534
+                  ],
+                  "uid": 65534
+                }
+              },
+              "volumeMounts": [
+                {
+                  "mountPath": "/gcsfuse-tmp",
+                  "name": "gke-gcsfuse-tmp"
+                },
+                {
+                  "mountPath": "/gcsfuse-buffer",
+                  "name": "gke-gcsfuse-buffer"
+                },
+                {
+                  "mountPath": "/gcsfuse-cache",
+                  "name": "gke-gcsfuse-cache"
+                }
+              ]
+            }
+          ],
+          "observedGeneration": 1,
+          "phase": "Running",
+          "podIP": "10.4.0.32",
+          "podIPs": [
+            {
+              "ip": "10.4.0.32"
+            }
+          ],
+          "qosClass": "Burstable",
+          "resources": {
+            "limits": {
+              "cpu": "3",
+              "memory": "2560Mi"
+            },
+            "requests": {
+              "cpu": "232m",
+              "memory": "512Mi"
+            }
+          },
+          "startTime": "2026-12-13T03:33:55Z"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {
+          "creationTimestamp": "2026-12-13T02:30:46Z",
+          "generateName": "frontend-6bf7b5f8fc-",
+          "generation": 1,
+          "labels": {
+            "app.kubernetes.io/name": "frontend",
+            "app.kubernetes.io/part-of": "paper2baseline",
+            "pod-template-hash": "6bf7b5f8fc",
+            "topology.kubernetes.io/region": "us-central1",
+            "topology.kubernetes.io/zone": "us-central1-a"
+          },
+          "name": "frontend-6bf7b5f8fc-jj865",
+          "namespace": "paper2baseline",
+          "ownerReferences": [
+            {
+              "apiVersion": "apps/v1",
+              "blockOwnerDeletion": true,
+              "controller": true,
+              "kind": "ReplicaSet",
+              "name": "frontend-6bf7b5f8fc",
+              "uid": "5209e48a-9bbe-4c4d-b39b-27540a0c2e8b"
+            }
+          ],
+          "resourceVersion": "1797129051394463013",
+          "uid": "7b18609f-dabd-49de-abea-28aa2fee166f"
+        },
+        "spec": {
+          "automountServiceAccountToken": false,
+          "containers": [
+            {
+              "env": [
+                {
+                  "name": "BACKEND_URL",
+                  "value": "http://agent-backend:8000"
+                },
+                {
+                  "name": "PORT",
+                  "value": "8501"
+                }
+              ],
+              "image": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/frontend:416a901983bc31c3ae25cde07293aa16cd34e76f",
+              "imagePullPolicy": "IfNotPresent",
+              "livenessProbe": {
+                "failureThreshold": 6,
+                "httpGet": {
+                  "path": "/healthz",
+                  "port": "http",
+                  "scheme": "HTTP"
+                },
+                "periodSeconds": 20,
+                "successThreshold": 1,
+                "timeoutSeconds": 5
+              },
+              "name": "frontend",
+              "ports": [
+                {
+                  "containerPort": 8501,
+                  "name": "http",
+                  "protocol": "TCP"
+                }
+              ],
+              "readinessProbe": {
+                "failureThreshold": 3,
+                "httpGet": {
+                  "path": "/healthz",
+                  "port": "http",
+                  "scheme": "HTTP"
+                },
+                "periodSeconds": 5,
+                "successThreshold": 1,
+                "timeoutSeconds": 3
+              },
+              "resources": {
+                "limits": {
+                  "cpu": "1",
+                  "memory": "1Gi"
+                },
+                "requests": {
+                  "cpu": "100m",
+                  "memory": "256Mi"
+                }
+              },
+              "securityContext": {
+                "allowPrivilegeEscalation": false
+              },
+              "startupProbe": {
+                "failureThreshold": 60,
+                "httpGet": {
+                  "path": "/healthz",
+                  "port": "http",
+                  "scheme": "HTTP"
+                },
+                "periodSeconds": 5,
+                "successThreshold": 1,
+                "timeoutSeconds": 1
+              },
+              "terminationMessagePath": "/dev/termination-log",
+              "terminationMessagePolicy": "File"
+            }
+          ],
+          "dnsPolicy": "ClusterFirst",
+          "enableServiceLinks": true,
+          "nodeName": "gke-paper2baseline-ms5-default-pool-bc90de29-6cp1",
+          "preemptionPolicy": "PreemptLowerPriority",
+          "priority": 0,
+          "restartPolicy": "Always",
+          "schedulerName": "default-scheduler",
+          "securityContext": {
+            "seccompProfile": {
+              "type": "RuntimeDefault"
+            }
+          },
+          "serviceAccount": "frontend",
+          "serviceAccountName": "frontend",
+          "terminationGracePeriodSeconds": 600,
+          "tolerations": [
+            {
+              "effect": "NoExecute",
+              "key": "node.kubernetes.io/not-ready",
+              "operator": "Exists",
+              "tolerationSeconds": 300
+            },
+            {
+              "effect": "NoExecute",
+              "key": "node.kubernetes.io/unreachable",
+              "operator": "Exists",
+              "tolerationSeconds": 300
+            }
+          ]
+        },
+        "status": {
+          "allocatedResources": {
+            "cpu": "100m",
+            "memory": "256Mi"
+          },
+          "conditions": [
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T02:30:46Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "PodReadyToStartContainers"
+            },
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T02:30:46Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "Initialized"
+            },
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T02:30:51Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "Ready"
+            },
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T02:30:51Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "ContainersReady"
+            },
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T02:30:46Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "PodScheduled"
+            }
+          ],
+          "containerStatuses": [
+            {
+              "allocatedResources": {
+                "cpu": "100m",
+                "memory": "256Mi"
+              },
+              "containerID": "containerd://d84a4aa84302fdb61d2c5d4b40c6be6644af67e89a29ee9bd66e352873a1222c",
+              "image": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/frontend:2d4f3b3767eb59aa78e3cb11e23285058487307b",
+              "imageID": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/frontend@sha256:83feca508da72f252bd884f28be438a01af408401f03cd19387684c5b86bc110",
+              "lastState": {},
+              "name": "frontend",
+              "ready": true,
+              "resources": {
+                "limits": {
+                  "cpu": "1",
+                  "memory": "1Gi"
+                },
+                "requests": {
+                  "cpu": "100m",
+                  "memory": "256Mi"
+                }
+              },
+              "restartCount": 0,
+              "started": true,
+              "state": {
+                "running": {
+                  "startedAt": "2026-12-13T02:30:47Z"
+                }
+              },
+              "user": {
+                "linux": {
+                  "gid": 0,
+                  "supplementalGroups": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    6,
+                    10,
+                    11,
+                    20,
+                    26,
+                    27
+                  ],
+                  "uid": 0
+                }
+              }
+            }
+          ],
+          "hostIP": "10.128.0.3",
+          "hostIPs": [
+            {
+              "ip": "10.128.0.3"
+            }
+          ],
+          "observedGeneration": 1,
+          "phase": "Running",
+          "podIP": "10.4.0.23",
+          "podIPs": [
+            {
+              "ip": "10.4.0.23"
+            }
+          ],
+          "qosClass": "Burstable",
+          "resources": {
+            "limits": {
+              "cpu": "1",
+              "memory": "1Gi"
+            },
+            "requests": {
+              "cpu": "79m",
+              "memory": "256Mi"
+            }
+          },
+          "startTime": "2026-12-13T02:30:46Z"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {
+          "annotations": {
+            "gke-gcsfuse/cpu-limit": "1",
+            "gke-gcsfuse/cpu-request": "100m",
+            "gke-gcsfuse/ephemeral-storage-limit": "2Gi",
+            "gke-gcsfuse/ephemeral-storage-request": "256Mi",
+            "gke-gcsfuse/memory-limit": "512Mi",
+            "gke-gcsfuse/memory-request": "128Mi",
+            "gke-gcsfuse/volumes": "true",
+            "kubectl.kubernetes.io/restartedAt": "2026-12-12T21:24:13-05:00"
+          },
+          "creationTimestamp": "2026-12-13T03:33:54Z",
+          "generateName": "paper-processor-6878f66765-",
+          "generation": 1,
+          "labels": {
+            "app.kubernetes.io/name": "paper-processor",
+            "app.kubernetes.io/part-of": "paper2baseline",
+            "pod-template-hash": "6878f66765",
+            "topology.kubernetes.io/region": "us-central1",
+            "topology.kubernetes.io/zone": "us-central1-a"
+          },
+          "name": "paper-processor-6878f66765-622bp",
+          "namespace": "paper2baseline",
+          "ownerReferences": [
+            {
+              "apiVersion": "apps/v1",
+              "blockOwnerDeletion": true,
+              "controller": true,
+              "kind": "ReplicaSet",
+              "name": "paper-processor-6878f66765",
+              "uid": "1c4ebc0d-9484-4264-8f8e-c6ac0987f194"
+            }
+          ],
+          "resourceVersion": "1797133020727871017",
+          "uid": "6f6d82b1-c6aa-4dd2-b249-4191935f4d84"
+        },
+        "spec": {
+          "automountServiceAccountToken": false,
+          "containers": [
+            {
+              "env": [
+                {
+                  "name": "AGENT1_UNIT_MODEL",
+                  "valueFrom": {
+                    "configMapKeyRef": {
+                      "key": "AGENT1_UNIT_MODEL",
+                      "name": "approved-model"
+                    }
+                  }
+                },
+                {
+                  "name": "DATA_ROOT",
+                  "value": "/data"
+                },
+                {
+                  "name": "GOOGLE_CLOUD_PROJECT",
+                  "value": "paper2baseline"
+                },
+                {
+                  "name": "GOOGLE_CLOUD_LOCATION",
+                  "value": "global"
+                }
+              ],
+              "envFrom": [
+                {
+                  "configMapRef": {
+                    "name": "application-config"
+                  }
+                }
+              ],
+              "image": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/paper-processor:416a901983bc31c3ae25cde07293aa16cd34e76f",
+              "imagePullPolicy": "IfNotPresent",
+              "livenessProbe": {
+                "failureThreshold": 6,
+                "httpGet": {
+                  "path": "/health",
+                  "port": "http",
+                  "scheme": "HTTP"
+                },
+                "periodSeconds": 20,
+                "successThreshold": 1,
+                "timeoutSeconds": 5
+              },
+              "name": "paper-processor",
+              "ports": [
+                {
+                  "containerPort": 8001,
+                  "name": "http",
+                  "protocol": "TCP"
+                }
+              ],
+              "readinessProbe": {
+                "failureThreshold": 3,
+                "httpGet": {
+                  "path": "/health",
+                  "port": "http",
+                  "scheme": "HTTP"
+                },
+                "periodSeconds": 5,
+                "successThreshold": 1,
+                "timeoutSeconds": 3
+              },
+              "resources": {
+                "limits": {
+                  "cpu": "2",
+                  "memory": "2Gi"
+                },
+                "requests": {
+                  "cpu": "200m",
+                  "memory": "384Mi"
+                }
+              },
+              "securityContext": {
+                "allowPrivilegeEscalation": false
+              },
+              "startupProbe": {
+                "failureThreshold": 60,
+                "httpGet": {
+                  "path": "/health",
+                  "port": "http",
+                  "scheme": "HTTP"
+                },
+                "periodSeconds": 5,
+                "successThreshold": 1,
+                "timeoutSeconds": 1
+              },
+              "terminationMessagePath": "/dev/termination-log",
+              "terminationMessagePolicy": "File",
+              "volumeMounts": [
+                {
+                  "mountPath": "/data",
+                  "name": "shared-data"
+                }
+              ]
+            }
+          ],
+          "dnsPolicy": "ClusterFirst",
+          "enableServiceLinks": true,
+          "initContainers": [
+            {
+              "args": [
+                "--v=5"
+              ],
+              "env": [
+                {
+                  "name": "NATIVE_SIDECAR",
+                  "value": "TRUE"
+                }
+              ],
+              "image": "us-central1-artifactregistry.gcr.io/gke-release/gke-release/gcs-fuse-csi-driver-sidecar-mounter:v1.23.37-gke.3@sha256:38bc276bb61722c492721d4827259d1275009eebc23d8fbef3bd3f0fa3808d79",
+              "imagePullPolicy": "IfNotPresent",
+              "name": "gke-gcsfuse-sidecar",
+              "resources": {
+                "limits": {
+                  "cpu": "1",
+                  "ephemeral-storage": "2Gi",
+                  "memory": "512Mi"
+                },
+                "requests": {
+                  "cpu": "100m",
+                  "ephemeral-storage": "256Mi",
+                  "memory": "128Mi"
+                }
+              },
+              "restartPolicy": "Always",
+              "securityContext": {
+                "allowPrivilegeEscalation": false,
+                "capabilities": {
+                  "drop": [
+                    "ALL"
+                  ]
+                },
+                "readOnlyRootFilesystem": true,
+                "runAsGroup": 65534,
+                "runAsNonRoot": true,
+                "runAsUser": 65534,
+                "seccompProfile": {
+                  "type": "RuntimeDefault"
+                }
+              },
+              "terminationMessagePath": "/dev/termination-log",
+              "terminationMessagePolicy": "File",
+              "volumeMounts": [
+                {
+                  "mountPath": "/gcsfuse-tmp",
+                  "name": "gke-gcsfuse-tmp"
+                },
+                {
+                  "mountPath": "/gcsfuse-buffer",
+                  "name": "gke-gcsfuse-buffer"
+                },
+                {
+                  "mountPath": "/gcsfuse-cache",
+                  "name": "gke-gcsfuse-cache"
+                }
+              ]
+            }
+          ],
+          "nodeName": "gke-paper2baseline-ms5-default-pool-bc90de29-6cp1",
+          "nodeSelector": {
+            "paper2baseline.io/data-node": "true"
+          },
+          "preemptionPolicy": "PreemptLowerPriority",
+          "priority": 0,
+          "restartPolicy": "Always",
+          "schedulerName": "default-scheduler",
+          "securityContext": {
+            "seccompProfile": {
+              "type": "RuntimeDefault"
+            }
+          },
+          "serviceAccount": "model-runtime",
+          "serviceAccountName": "model-runtime",
+          "terminationGracePeriodSeconds": 600,
+          "tolerations": [
+            {
+              "effect": "NoExecute",
+              "key": "node.kubernetes.io/not-ready",
+              "operator": "Exists",
+              "tolerationSeconds": 300
+            },
+            {
+              "effect": "NoExecute",
+              "key": "node.kubernetes.io/unreachable",
+              "operator": "Exists",
+              "tolerationSeconds": 300
+            }
+          ],
+          "volumes": [
+            {
+              "emptyDir": {},
+              "name": "gke-gcsfuse-cache"
+            },
+            {
+              "emptyDir": {},
+              "name": "gke-gcsfuse-tmp"
+            },
+            {
+              "emptyDir": {},
+              "name": "gke-gcsfuse-buffer"
+            },
+            {
+              "csi": {
+                "driver": "gcsfuse.csi.storage.gke.io",
+                "volumeAttributes": {
+                  "bucketName": "paper2baseline-data-2026",
+                  "mountOptions": "implicit-dirs,only-dir=runtime,rename-dir-limit=10000,metadata-cache:ttl-secs:0,metadata-cache:negative-ttl-secs:0,kernel-list-cache-ttl-secs=0,file-mode=600,dir-mode=700",
+                  "skipCSIBucketAccessCheck": "true"
+                }
+              },
+              "name": "shared-data"
+            }
+          ]
+        },
+        "status": {
+          "allocatedResources": {
+            "cpu": "300m",
+            "ephemeral-storage": "256Mi",
+            "memory": "512Mi"
+          },
+          "conditions": [
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T03:33:56Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "PodReadyToStartContainers"
+            },
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T03:33:59Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "Initialized"
+            },
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T03:37:00Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "Ready"
+            },
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T03:37:00Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "ContainersReady"
+            },
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T03:33:54Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "PodScheduled"
+            }
+          ],
+          "containerStatuses": [
+            {
+              "allocatedResources": {
+                "cpu": "200m",
+                "memory": "384Mi"
+              },
+              "containerID": "containerd://428e655679ea5fed546c40cb862fabe89a7f647abe1aa38ca25ffa5a5d74c1f4",
+              "image": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/paper-processor:416a901983bc31c3ae25cde07293aa16cd34e76f",
+              "imageID": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/paper-processor@sha256:d582e9e0b6252b674d7df142cf59bfd8d3800dddd579ee6b6403a07a8fec97fd",
+              "lastState": {},
+              "name": "paper-processor",
+              "ready": true,
+              "resources": {
+                "limits": {
+                  "cpu": "2",
+                  "memory": "2Gi"
+                },
+                "requests": {
+                  "cpu": "200m",
+                  "memory": "384Mi"
+                }
+              },
+              "restartCount": 0,
+              "started": true,
+              "state": {
+                "running": {
+                  "startedAt": "2026-12-13T03:36:50Z"
+                }
+              },
+              "user": {
+                "linux": {
+                  "gid": 0,
+                  "supplementalGroups": [
+                    0
+                  ],
+                  "uid": 0
+                }
+              },
+              "volumeMounts": [
+                {
+                  "mountPath": "/data",
+                  "name": "shared-data"
+                }
+              ]
+            }
+          ],
+          "hostIP": "10.128.0.3",
+          "hostIPs": [
+            {
+              "ip": "10.128.0.3"
+            }
+          ],
+          "initContainerStatuses": [
+            {
+              "allocatedResources": {
+                "cpu": "100m",
+                "ephemeral-storage": "256Mi",
+                "memory": "128Mi"
+              },
+              "containerID": "containerd://e636753f490f0d6d2b1e1aacf9f204711cb8c6a29eed470dd08249221e02a2e6",
+              "image": "sha256:bf4c0e22b5a96df8011c39535cd692810dc210c8f913d033b0ab6244d7c72dec",
+              "imageID": "us-central1-artifactregistry.gcr.io/gke-release/gke-release/gcs-fuse-csi-driver-sidecar-mounter@sha256:38bc276bb61722c492721d4827259d1275009eebc23d8fbef3bd3f0fa3808d79",
+              "lastState": {},
+              "name": "gke-gcsfuse-sidecar",
+              "ready": true,
+              "resources": {
+                "limits": {
+                  "cpu": "1",
+                  "ephemeral-storage": "2Gi",
+                  "memory": "512Mi"
+                },
+                "requests": {
+                  "cpu": "100m",
+                  "ephemeral-storage": "256Mi",
+                  "memory": "128Mi"
+                }
+              },
+              "restartCount": 0,
+              "started": true,
+              "state": {
+                "running": {
+                  "startedAt": "2026-12-13T03:33:59Z"
+                }
+              },
+              "user": {
+                "linux": {
+                  "gid": 65534,
+                  "supplementalGroups": [
+                    65534
+                  ],
+                  "uid": 65534
+                }
+              },
+              "volumeMounts": [
+                {
+                  "mountPath": "/gcsfuse-tmp",
+                  "name": "gke-gcsfuse-tmp"
+                },
+                {
+                  "mountPath": "/gcsfuse-buffer",
+                  "name": "gke-gcsfuse-buffer"
+                },
+                {
+                  "mountPath": "/gcsfuse-cache",
+                  "name": "gke-gcsfuse-cache"
+                }
+              ]
+            }
+          ],
+          "observedGeneration": 1,
+          "phase": "Running",
+          "podIP": "10.4.0.33",
+          "podIPs": [
+            {
+              "ip": "10.4.0.33"
+            }
+          ],
+          "qosClass": "Burstable",
+          "resources": {
+            "limits": {
+              "cpu": "3",
+              "memory": "2560Mi"
+            },
+            "requests": {
+              "cpu": "284m",
+              "memory": "512Mi"
+            }
+          },
+          "startTime": "2026-12-13T03:33:54Z"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {
+          "annotations": {
+            "gke-gcsfuse/cpu-limit": "1",
+            "gke-gcsfuse/cpu-request": "100m",
+            "gke-gcsfuse/ephemeral-storage-limit": "2Gi",
+            "gke-gcsfuse/ephemeral-storage-request": "256Mi",
+            "gke-gcsfuse/memory-limit": "512Mi",
+            "gke-gcsfuse/memory-request": "128Mi",
+            "gke-gcsfuse/volumes": "true"
+          },
+          "creationTimestamp": "2026-12-13T03:33:57Z",
+          "generateName": "runner-66b4854554-",
+          "generation": 1,
+          "labels": {
+            "app.kubernetes.io/name": "runner",
+            "app.kubernetes.io/part-of": "paper2baseline",
+            "pod-template-hash": "66b4854554",
+            "topology.kubernetes.io/region": "us-central1",
+            "topology.kubernetes.io/zone": "us-central1-a"
+          },
+          "name": "runner-66b4854554-6pk9v",
+          "namespace": "paper2baseline",
+          "ownerReferences": [
+            {
+              "apiVersion": "apps/v1",
+              "blockOwnerDeletion": true,
+              "controller": true,
+              "kind": "ReplicaSet",
+              "name": "runner-66b4854554",
+              "uid": "cdfd4911-90d3-4f2b-b939-b036aa2e1dcb"
+            }
+          ],
+          "resourceVersion": "1797133017662911017",
+          "uid": "a7ff2395-ed46-45a1-89ab-be4799d46092"
+        },
+        "spec": {
+          "automountServiceAccountToken": false,
+          "containers": [
+            {
+              "env": [
+                {
+                  "name": "DATA_ROOT",
+                  "value": "/data"
+                },
+                {
+                  "name": "RUNNER_SANDBOX_USER",
+                  "value": "sandbox"
+                },
+                {
+                  "name": "RUNNER_WORK_DIR",
+                  "value": "/work"
+                },
+                {
+                  "name": "RUNNER_BASE_PYTHON",
+                  "value": "/usr/local/bin/python3"
+                },
+                {
+                  "name": "RUNNER_MEMORY_MB",
+                  "value": "2048"
+                }
+              ],
+              "image": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/runner:416a901983bc31c3ae25cde07293aa16cd34e76f",
+              "imagePullPolicy": "IfNotPresent",
+              "livenessProbe": {
+                "failureThreshold": 6,
+                "httpGet": {
+                  "path": "/health",
+                  "port": "http",
+                  "scheme": "HTTP"
+                },
+                "periodSeconds": 20,
+                "successThreshold": 1,
+                "timeoutSeconds": 5
+              },
+              "name": "runner",
+              "ports": [
+                {
+                  "containerPort": 8002,
+                  "name": "http",
+                  "protocol": "TCP"
+                }
+              ],
+              "readinessProbe": {
+                "failureThreshold": 3,
+                "httpGet": {
+                  "path": "/health",
+                  "port": "http",
+                  "scheme": "HTTP"
+                },
+                "periodSeconds": 5,
+                "successThreshold": 1,
+                "timeoutSeconds": 3
+              },
+              "resources": {
+                "limits": {
+                  "cpu": "2",
+                  "memory": "3Gi"
+                },
+                "requests": {
+                  "cpu": "300m",
+                  "memory": "768Mi"
+                }
+              },
+              "securityContext": {
+                "allowPrivilegeEscalation": false,
+                "capabilities": {
+                  "add": [
+                    "CHOWN",
+                    "DAC_OVERRIDE",
+                    "SETUID",
+                    "SETGID"
+                  ],
+                  "drop": [
+                    "ALL"
+                  ]
+                }
+              },
+              "startupProbe": {
+                "failureThreshold": 60,
+                "httpGet": {
+                  "path": "/health",
+                  "port": "http",
+                  "scheme": "HTTP"
+                },
+                "periodSeconds": 5,
+                "successThreshold": 1,
+                "timeoutSeconds": 1
+              },
+              "terminationMessagePath": "/dev/termination-log",
+              "terminationMessagePolicy": "File",
+              "volumeMounts": [
+                {
+                  "mountPath": "/data",
+                  "name": "shared-data"
+                },
+                {
+                  "mountPath": "/work",
+                  "name": "scratch"
+                }
+              ]
+            }
+          ],
+          "dnsPolicy": "ClusterFirst",
+          "enableServiceLinks": true,
+          "initContainers": [
+            {
+              "args": [
+                "--v=5"
+              ],
+              "env": [
+                {
+                  "name": "NATIVE_SIDECAR",
+                  "value": "TRUE"
+                }
+              ],
+              "image": "us-central1-artifactregistry.gcr.io/gke-release/gke-release/gcs-fuse-csi-driver-sidecar-mounter:v1.23.37-gke.3@sha256:38bc276bb61722c492721d4827259d1275009eebc23d8fbef3bd3f0fa3808d79",
+              "imagePullPolicy": "IfNotPresent",
+              "name": "gke-gcsfuse-sidecar",
+              "resources": {
+                "limits": {
+                  "cpu": "1",
+                  "ephemeral-storage": "2Gi",
+                  "memory": "512Mi"
+                },
+                "requests": {
+                  "cpu": "100m",
+                  "ephemeral-storage": "256Mi",
+                  "memory": "128Mi"
+                }
+              },
+              "restartPolicy": "Always",
+              "securityContext": {
+                "allowPrivilegeEscalation": false,
+                "capabilities": {
+                  "drop": [
+                    "ALL"
+                  ]
+                },
+                "readOnlyRootFilesystem": true,
+                "runAsGroup": 65534,
+                "runAsNonRoot": true,
+                "runAsUser": 65534,
+                "seccompProfile": {
+                  "type": "RuntimeDefault"
+                }
+              },
+              "terminationMessagePath": "/dev/termination-log",
+              "terminationMessagePolicy": "File",
+              "volumeMounts": [
+                {
+                  "mountPath": "/gcsfuse-tmp",
+                  "name": "gke-gcsfuse-tmp"
+                },
+                {
+                  "mountPath": "/gcsfuse-buffer",
+                  "name": "gke-gcsfuse-buffer"
+                },
+                {
+                  "mountPath": "/gcsfuse-cache",
+                  "name": "gke-gcsfuse-cache"
+                }
+              ]
+            }
+          ],
+          "nodeName": "gke-paper2baseline-ms5-default-pool-bc90de29-6cp1",
+          "nodeSelector": {
+            "paper2baseline.io/data-node": "true"
+          },
+          "preemptionPolicy": "PreemptLowerPriority",
+          "priority": 0,
+          "restartPolicy": "Always",
+          "schedulerName": "default-scheduler",
+          "securityContext": {
+            "seccompProfile": {
+              "type": "RuntimeDefault"
+            }
+          },
+          "serviceAccount": "runner",
+          "serviceAccountName": "runner",
+          "terminationGracePeriodSeconds": 600,
+          "tolerations": [
+            {
+              "effect": "NoExecute",
+              "key": "node.kubernetes.io/not-ready",
+              "operator": "Exists",
+              "tolerationSeconds": 300
+            },
+            {
+              "effect": "NoExecute",
+              "key": "node.kubernetes.io/unreachable",
+              "operator": "Exists",
+              "tolerationSeconds": 300
+            }
+          ],
+          "volumes": [
+            {
+              "emptyDir": {},
+              "name": "gke-gcsfuse-tmp"
+            },
+            {
+              "emptyDir": {},
+              "name": "gke-gcsfuse-buffer"
+            },
+            {
+              "emptyDir": {},
+              "name": "gke-gcsfuse-cache"
+            },
+            {
+              "csi": {
+                "driver": "gcsfuse.csi.storage.gke.io",
+                "volumeAttributes": {
+                  "bucketName": "paper2baseline-data-2026",
+                  "mountOptions": "implicit-dirs,only-dir=runtime,rename-dir-limit=10000,metadata-cache:ttl-secs:0,metadata-cache:negative-ttl-secs:0,kernel-list-cache-ttl-secs=0,file-mode=600,dir-mode=700",
+                  "skipCSIBucketAccessCheck": "true"
+                }
+              },
+              "name": "shared-data"
+            },
+            {
+              "emptyDir": {
+                "sizeLimit": "3Gi"
+              },
+              "name": "scratch"
+            }
+          ]
+        },
+        "status": {
+          "allocatedResources": {
+            "cpu": "400m",
+            "ephemeral-storage": "256Mi",
+            "memory": "896Mi"
+          },
+          "conditions": [
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T03:33:57Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "PodReadyToStartContainers"
+            },
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T03:33:59Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "Initialized"
+            },
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T03:36:57Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "Ready"
+            },
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T03:36:57Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "ContainersReady"
+            },
+            {
+              "lastProbeTime": null,
+              "lastTransitionTime": "2026-12-13T03:33:57Z",
+              "observedGeneration": 1,
+              "status": "True",
+              "type": "PodScheduled"
+            }
+          ],
+          "containerStatuses": [
+            {
+              "allocatedResources": {
+                "cpu": "300m",
+                "memory": "768Mi"
+              },
+              "containerID": "containerd://93a0403dc2efad565f44e38e43e445c28af34008191807fbb99d459ccd649c42",
+              "image": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/runner:2d4f3b3767eb59aa78e3cb11e23285058487307b",
+              "imageID": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/runner@sha256:209f132a6df1b86b345c38f7790bd3edac7161d5e93abb0e8f26bf76790f4c74",
+              "lastState": {},
+              "name": "runner",
+              "ready": true,
+              "resources": {
+                "limits": {
+                  "cpu": "2",
+                  "memory": "3Gi"
+                },
+                "requests": {
+                  "cpu": "300m",
+                  "memory": "768Mi"
+                }
+              },
+              "restartCount": 0,
+              "started": true,
+              "state": {
+                "running": {
+                  "startedAt": "2026-12-13T03:36:51Z"
+                }
+              },
+              "user": {
+                "linux": {
+                  "gid": 0,
+                  "supplementalGroups": [
+                    0
+                  ],
+                  "uid": 0
+                }
+              },
+              "volumeMounts": [
+                {
+                  "mountPath": "/data",
+                  "name": "shared-data"
+                },
+                {
+                  "mountPath": "/work",
+                  "name": "scratch"
+                }
+              ]
+            }
+          ],
+          "hostIP": "10.128.0.3",
+          "hostIPs": [
+            {
+              "ip": "10.128.0.3"
+            }
+          ],
+          "initContainerStatuses": [
+            {
+              "allocatedResources": {
+                "cpu": "100m",
+                "ephemeral-storage": "256Mi",
+                "memory": "128Mi"
+              },
+              "containerID": "containerd://83a38d0b345b8ed75b839f0c27e98fe00b4ca34c773ad420012f8f0ae7a1712b",
+              "image": "sha256:bf4c0e22b5a96df8011c39535cd692810dc210c8f913d033b0ab6244d7c72dec",
+              "imageID": "us-central1-artifactregistry.gcr.io/gke-release/gke-release/gcs-fuse-csi-driver-sidecar-mounter@sha256:38bc276bb61722c492721d4827259d1275009eebc23d8fbef3bd3f0fa3808d79",
+              "lastState": {},
+              "name": "gke-gcsfuse-sidecar",
+              "ready": true,
+              "resources": {
+                "limits": {
+                  "cpu": "1",
+                  "ephemeral-storage": "2Gi",
+                  "memory": "512Mi"
+                },
+                "requests": {
+                  "cpu": "100m",
+                  "ephemeral-storage": "256Mi",
+                  "memory": "128Mi"
+                }
+              },
+              "restartCount": 0,
+              "started": true,
+              "state": {
+                "running": {
+                  "startedAt": "2026-12-13T03:33:59Z"
+                }
+              },
+              "user": {
+                "linux": {
+                  "gid": 65534,
+                  "supplementalGroups": [
+                    65534
+                  ],
+                  "uid": 65534
+                }
+              },
+              "volumeMounts": [
+                {
+                  "mountPath": "/gcsfuse-tmp",
+                  "name": "gke-gcsfuse-tmp"
+                },
+                {
+                  "mountPath": "/gcsfuse-buffer",
+                  "name": "gke-gcsfuse-buffer"
+                },
+                {
+                  "mountPath": "/gcsfuse-cache",
+                  "name": "gke-gcsfuse-cache"
+                }
+              ]
+            }
+          ],
+          "observedGeneration": 1,
+          "phase": "Running",
+          "podIP": "10.4.0.34",
+          "podIPs": [
+            {
+              "ip": "10.4.0.34"
+            }
+          ],
+          "qosClass": "Burstable",
+          "resources": {
+            "limits": {
+              "cpu": "3",
+              "memory": "3584Mi"
+            },
+            "requests": {
+              "cpu": "386m",
+              "memory": "896Mi"
+            }
+          },
+          "startTime": "2026-12-13T03:33:57Z"
+        }
+      }
+    ],
+    "kind": "List",
+    "metadata": {
+      "resourceVersion": ""
+    }
+  },
+  "api": {
+    "health": {
+      "frontend": {
+        "status": 200,
+        "body": "ok\n",
+        "attempts": 1
+      },
+      "frontend_proxy": {
+        "status": 200,
+        "body": "{\"status\":\"ok\"}",
+        "attempts": 1
+      },
+      "backend": {
+        "status": 200,
+        "body": "{\"status\":\"ok\"}",
+        "attempts": 1
+      },
+      "processor": {
+        "status": 200,
+        "body": "{\"status\":\"ok\",\"pipeline_version\":\"eb5fead4b4f2\"}",
+        "attempts": 1
+      },
+      "dataset": {
+        "status": 200,
+        "body": "{\"status\":\"ok\"}",
+        "attempts": 1
+      },
+      "runner": {
+        "status": 200,
+        "body": "{\"status\":\"ok\"}",
+        "attempts": 1
+      }
+    },
+    "skills_count": 7
+  },
+  "shared_storage": {
+    "agent-backend": "passed",
+    "paper-processor": "passed",
+    "dataset-agent": "passed",
+    "runner": "passed"
+  },
+  "invalid_upload": 422,
+  "runner_smoke": {
+    "schema_version": "execution_v1",
+    "run_id": "ms5-smoke-ff9adf1516eb4db78545e119dd6a2d8e",
+    "execution_id": "20261213T033804-fc2836",
+    "status": "succeeded",
+    "message": "",
+    "code_sha256": "5a00f981535dceaa3ec97c63d6eeddd41b1c76d9704873989980c88e07c47404",
+    "code_revision": null,
+    "spec": {
+      "command": [
+        "python",
+        "main.py"
+      ],
+      "dependency_file": null,
+      "metrics_path": "metrics.json",
+      "source": "fallback"
+    },
+    "dataset_id": null,
+    "data_dir": null,
+    "phases": [
+      {
+        "name": "install",
+        "command": [
+          "/usr/local/bin/uv",
+          "venv",
+          "--system-site-packages",
+          "--python",
+          "/usr/local/bin/python3",
+          "/work/ms5-smoke-ff9adf1516eb4db78545e119dd6a2d8e-20261213T033804-fc2836/venv"
+        ],
+        "exit_code": 0,
+        "duration_s": 0.242,
+        "timed_out": false,
+        "timeout_s": 60,
+        "logs": {
+          "install": "install.log"
+        },
+        "tails": {
+          "install": "Using CPython 3.11.18 interpreter at: /usr/local/bin/python3\nCreating virtual environment at: /work/ms5-smoke-ff9adf1516eb4db78545e119dd6a2d8e-20261213T033804-fc2836/venv\n"
+        },
+        "truncated": {
+          "install": false
+        }
+      },
+      {
+        "name": "run",
+        "command": [
+          "python",
+          "main.py"
+        ],
+        "exit_code": 0,
+        "duration_s": 0.324,
+        "timed_out": false,
+        "timeout_s": 30,
+        "logs": {
+          "stdout": "stdout.log",
+          "stderr": "stderr.log"
+        },
+        "tails": {
+          "stdout": "",
+          "stderr": ""
+        },
+        "truncated": {
+          "stdout": false,
+          "stderr": false
+        }
+      }
+    ],
+    "error_summary": "",
+    "metrics_raw": {
+      "sandbox_uid": 999,
+      "smoke_passed": 1
+    },
+    "metrics_error": "",
+    "output_files": [
+      {
+        "path": "metrics.json",
+        "bytes": 39,
+        "copied": true
+      }
+    ],
+    "limits": {
+      "max_file_mb": 1024,
+      "memory_mb": 2048
+    },
+    "created_at": "2026-12-13T03:38:04.279693+00:00",
+    "started_at": "2026-12-13T03:38:05.696405+00:00",
+    "finished_at": "2026-12-13T03:38:11.932606+00:00"
+  }
+}

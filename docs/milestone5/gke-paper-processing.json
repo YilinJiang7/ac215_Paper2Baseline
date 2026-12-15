@@ -1,0 +1,27 @@
+{
+  "checked_at": "2026-12-13T02:33:34.102109+00:00",
+  "context": "gke_paper2baseline_us-central1-a_paper2baseline-ms5",
+  "scope": "Real Agent 1 PDF processing on a synthetic fixture; no baseline training or quality evaluation",
+  "result": {
+    "http_status": 200,
+    "synthetic": true,
+    "paper_id": "ce97e6b2a066",
+    "source_filename": "ms5-synthetic-smoke.pdf",
+    "page_count": 1,
+    "pipeline_version": "eb5fead4b4f2",
+    "models": {
+      "outline": "gemini-3.5-flash-lite",
+      "tags": "gemini-3.5-flash-lite",
+      "unit": "projects/959795059814/locations/us/endpoints/8538156390424772608",
+      "meta": "gemini-3.8-flash"
+    },
+    "available_resources": [
+      "method",
+      "data",
+      "implementation",
+      "experiments"
+    ],
+    "missing_units": [],
+    "cleanup": "only this test PDF and skill are removed"
+  }
+}

@@ -1,0 +1,327 @@
+{
+  "dataset": "finetune-v1",
+  "created_at": "2026-11-06T01:27:15+00:00",
+  "sources": {
+    "pwc_archive": "pwc-archive/links-between-paper-and-code",
+    "pwc_revision": "56cc5c1938678c33dedebf5f74fc4e62e2c35381",
+    "arxiv": "export.arxiv.org API"
+  },
+  "filters": {
+    "domains": "10 each: RL, CV, NLP; arXiv primary category cs.*",
+    "official_repo": "marked is_official in the PwC archive and equal to the expected repo",
+    "max_pages": 40,
+    "paper_type": "method papers 2018-2024 with a standalone official GitHub repo"
+  },
+  "split": {
+    "seed": 215,
+    "unit": "paper",
+    "per_domain": {
+      "train": 6,
+      "val": 2,
+      "test": 2
+    }
+  },
+  "papers": [
+    {
+      "arxiv_versioned_id": "1801.01290v2",
+      "short_name": "SAC",
+      "domain": "RL",
+      "split": "train",
+      "official_repo": "https://github.com/haarnoja/sac",
+      "sha256": "5c33fae017d02f7025730f05198d4a6b103402822c8bbf48cbc5d8a0474c336a",
+      "pages": 14,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "1802.09477v3",
+      "short_name": "TD3",
+      "domain": "RL",
+      "split": "train",
+      "official_repo": "https://github.com/sfujim/TD3",
+      "sha256": "429a584222ffc9c318fde085f6558fd0d3a94dcba8ffe368caab8cf5dc3b6ae5",
+      "pages": 15,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "2006.04779v3",
+      "short_name": "CQL",
+      "domain": "RL",
+      "split": "train",
+      "official_repo": "https://github.com/aviralkumar2907/CQL",
+      "sha256": "2bae51a0b45635ab714df39446cd656a9f4f1c503f512d6d0ce1eec3198d1716",
+      "pages": 31,
+      "repo_in_pdf": false
+    },
+    {
+      "arxiv_versioned_id": "2106.01345v2",
+      "short_name": "DecisionTransformer",
+      "domain": "RL",
+      "split": "val",
+      "official_repo": "https://github.com/kzl/decision-transformer",
+      "sha256": "6ff675a7b8286ca7bf8e01e4b90a41bf5c90f4c3c007e17fdb4d24e26fd05e28",
+      "pages": 21,
+      "repo_in_pdf": false
+    },
+    {
+      "arxiv_versioned_id": "2110.06169v1",
+      "short_name": "IQL",
+      "domain": "RL",
+      "split": "train",
+      "official_repo": "https://github.com/ikostrikov/implicit_q_learning",
+      "sha256": "b135fecfc6685b5ac88c5d41d2f78db8da03ce3e47c8e1152cb1f77a1ffa59ee",
+      "pages": 13,
+      "repo_in_pdf": false
+    },
+    {
+      "arxiv_versioned_id": "2107.09645v1",
+      "short_name": "DrQ-v2",
+      "domain": "RL",
+      "split": "test",
+      "official_repo": "https://github.com/facebookresearch/drqv2",
+      "sha256": "7a9b7d03a6cbdf09767b132fa474620abed861197632352d236be61faa09a0fd",
+      "pages": 18,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "2010.02193v4",
+      "short_name": "DreamerV2",
+      "domain": "RL",
+      "split": "val",
+      "official_repo": "https://github.com/danijar/dreamerv2",
+      "sha256": "037dce26de328dd86ce4ab71dfb54f44513fef49a02f2995a1c05848ccef158f",
+      "pages": 26,
+      "repo_in_pdf": false
+    },
+    {
+      "arxiv_versioned_id": "2004.04136v4",
+      "short_name": "CURL",
+      "domain": "RL",
+      "split": "train",
+      "official_repo": "https://github.com/MishaLaskin/curl",
+      "sha256": "30600b6955c79d3912e5fc41c2828cfedac5f6feac12865469c9bf7dd6e4930a",
+      "pages": 20,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "2106.06860v2",
+      "short_name": "TD3+BC",
+      "domain": "RL",
+      "split": "test",
+      "official_repo": "https://github.com/sfujim/TD3_BC",
+      "sha256": "070b55561e7cb43a015a6d9d6542276dd19e55e489c23864273ce8a3f900403f",
+      "pages": 19,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "2101.05982v2",
+      "short_name": "REDQ",
+      "domain": "RL",
+      "split": "train",
+      "official_repo": "https://github.com/watchernyu/REDQ",
+      "sha256": "2af33f98e2ceb68131ac70f9376c6af64d336166b3007b59459a8c1b5d0b9f28",
+      "pages": 25,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "2002.05709v3",
+      "short_name": "SimCLR",
+      "domain": "CV",
+      "split": "val",
+      "official_repo": "https://github.com/google-research/simclr",
+      "sha256": "e1b10db76adeb0d21a014b9abcf42f6a6af928540c223f010fa1d8c293d9d105",
+      "pages": 20,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "1911.05722v3",
+      "short_name": "MoCo",
+      "domain": "CV",
+      "split": "test",
+      "official_repo": "https://github.com/facebookresearch/moco",
+      "sha256": "ad31ea26ed2d9ba3e2f767a2dcb0961a5b70ff505b1c3fb18d07201140e4e1fe",
+      "pages": 12,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "2111.06377v3",
+      "short_name": "MAE",
+      "domain": "CV",
+      "split": "train",
+      "official_repo": "https://github.com/facebookresearch/mae",
+      "sha256": "1b490443925c72a2b7c770f90dd797e248729ae34a57e1abfe9ed36751c4cc5b",
+      "pages": 14,
+      "repo_in_pdf": false
+    },
+    {
+      "arxiv_versioned_id": "2104.14294v2",
+      "short_name": "DINO",
+      "domain": "CV",
+      "split": "train",
+      "official_repo": "https://github.com/facebookresearch/dino",
+      "sha256": "aa464cfd59a428890190bea1065823a491a853478b4fb2a25f5eb44d442ce296",
+      "pages": 21,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "2201.03545v2",
+      "short_name": "ConvNeXt",
+      "domain": "CV",
+      "split": "train",
+      "official_repo": "https://github.com/facebookresearch/ConvNeXt",
+      "sha256": "1fde2340370d0eb8045bda97fc94da7adb2a7abe8e6ded1a473d22475b945e1a",
+      "pages": 15,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "2103.14030v2",
+      "short_name": "Swin",
+      "domain": "CV",
+      "split": "val",
+      "official_repo": "https://github.com/microsoft/Swin-Transformer",
+      "sha256": "dfdc7631fe2a35bb5892080b9c0eeadc4432d55cf1856f84bc88802efa877a7c",
+      "pages": 14,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "2005.12872v3",
+      "short_name": "DETR",
+      "domain": "CV",
+      "split": "train",
+      "official_repo": "https://github.com/facebookresearch/detr",
+      "sha256": "d4b846bd44896e1d21527f48eddc422c263c9a4f8a3fa4be249750956882698d",
+      "pages": 26,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "2011.10566v1",
+      "short_name": "SimSiam",
+      "domain": "CV",
+      "split": "test",
+      "official_repo": "https://github.com/facebookresearch/simsiam",
+      "sha256": "37d37c81d423d503f54d99bc5c9d9dc23d07c7bd1aad62f37b47ec7d2871e63e",
+      "pages": 10,
+      "repo_in_pdf": false
+    },
+    {
+      "arxiv_versioned_id": "2006.11239v2",
+      "short_name": "DDPM",
+      "domain": "CV",
+      "split": "train",
+      "official_repo": "https://github.com/hojonathanho/diffusion",
+      "sha256": "aee5e07a802e8dfd2a386374c94fd61d1d056cb7e1e0fec4f28e8120ff5d8505",
+      "pages": 25,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "2003.12039v3",
+      "short_name": "RAFT",
+      "domain": "CV",
+      "split": "train",
+      "official_repo": "https://github.com/princeton-vl/RAFT",
+      "sha256": "32526df4111c7521f1b523964594c65e0ccb6885bcb3f5680fb43fe197c4edeb",
+      "pages": 21,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "1810.04805v2",
+      "short_name": "BERT",
+      "domain": "NLP",
+      "split": "train",
+      "official_repo": "https://github.com/google-research/bert",
+      "sha256": "5692a5514787a8c6727b4ff3b726a3385798bc68e12138d1d4af83947e2acf6e",
+      "pages": 16,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "2106.09685v2",
+      "short_name": "LoRA",
+      "domain": "NLP",
+      "split": "test",
+      "official_repo": "https://github.com/microsoft/LoRA",
+      "sha256": "e9a0d3128767db616085dc0f4e6e455e672e89af823e8ed1282793682787395a",
+      "pages": 26,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "2004.04906v3",
+      "short_name": "DPR",
+      "domain": "NLP",
+      "split": "train",
+      "official_repo": "https://github.com/facebookresearch/DPR",
+      "sha256": "3e67fc1a9977715acf722d85f0b7d124b03715e975f6310a4d6c12094190912f",
+      "pages": 13,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "2104.08821v4",
+      "short_name": "SimCSE",
+      "domain": "NLP",
+      "split": "train",
+      "official_repo": "https://github.com/princeton-nlp/SimCSE",
+      "sha256": "964f6eaf602bcded15e77ea846355a2174887f90e862d501dd4cb3229853877f",
+      "pages": 17,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "2003.10555v1",
+      "short_name": "ELECTRA",
+      "domain": "NLP",
+      "split": "train",
+      "official_repo": "https://github.com/google-research/electra",
+      "sha256": "6219a802dca3be0027fc88bb2ecd56806e6610ebfe4d083a4c18dd896f45b9ae",
+      "pages": 18,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "1908.10084v1",
+      "short_name": "SBERT",
+      "domain": "NLP",
+      "split": "train",
+      "official_repo": "https://github.com/UKPLab/sentence-transformers",
+      "sha256": "92366d22fc0521350d6cbe0ad72bcee754f90e88181d7b4a8e2adb1e7e594fec",
+      "pages": 11,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "2004.12832v2",
+      "short_name": "ColBERT",
+      "domain": "NLP",
+      "split": "val",
+      "official_repo": "https://github.com/stanford-futuredata/ColBERT",
+      "sha256": "2e487d9b96e3c2e5e286d843e98a066adc0442faa3a6e8ddbd1771221bf9ae14",
+      "pages": 10,
+      "repo_in_pdf": false
+    },
+    {
+      "arxiv_versioned_id": "2006.03654v6",
+      "short_name": "DeBERTa",
+      "domain": "NLP",
+      "split": "val",
+      "official_repo": "https://github.com/microsoft/DeBERTa",
+      "sha256": "3d3d9c91ee5c9bb5795cbbd39479ff8f34e092a5d15ae899436f94a5be0df5ca",
+      "pages": 23,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "2305.14314v1",
+      "short_name": "QLoRA",
+      "domain": "NLP",
+      "split": "train",
+      "official_repo": "https://github.com/artidoro/qlora",
+      "sha256": "33a4e757c19d6ea8d3cca8958fce8fe405e290272e135c99ee66065c775d5bd1",
+      "pages": 26,
+      "repo_in_pdf": true
+    },
+    {
+      "arxiv_versioned_id": "2101.00190v1",
+      "short_name": "PrefixTuning",
+      "domain": "NLP",
+      "split": "test",
+      "official_repo": "https://github.com/XiangLi1999/PrefixTuning",
+      "sha256": "56b91b52fc2808809340fd2864bfffed95fdc154f30dfdcaa71c4392aabd7479",
+      "pages": 15,
+      "repo_in_pdf": false
+    }
+  ],
+  "rejected": []
+}

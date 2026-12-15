@@ -1,0 +1,18 @@
+.env
+.DS_Store
+__pycache__/
+*.pyc
+.venv
+data/
+wandb/
+.pytest_cache/
+.coverage
+coverage.xml
+junit.xml
+
+# Browser end-to-end test screenshots and server logs
+e2e/artifacts/
+
+# Short-lived GitHub Actions auth and kubeconfig files
+gha-creds-*.json
+gha-kubeconfig-*

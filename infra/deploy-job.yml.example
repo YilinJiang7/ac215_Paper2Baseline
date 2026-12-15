@@ -1,0 +1,63 @@
+# A job fragment for Tong's workflow. Replace needs with the actual passing CI/ML job IDs.
+# This file is intentionally outside .github/workflows; it cannot deploy by itself.
+deploy-gke:
+  needs: [REPLACE_WITH_UNIT_JOB, REPLACE_WITH_INTEGRATION_JOB, REPLACE_WITH_ML_GATE_JOB]
+  if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+  runs-on: ubuntu-latest
+  timeout-minutes: 45
+  permissions:
+    contents: read
+    id-token: write
+  concurrency:
+    group: paper2baseline-gke-deploy
+    cancel-in-progress: false
+  env:
+    GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+    GKE_CLUSTER: ${{ vars.GKE_CLUSTER }}
+    GKE_ZONE: ${{ vars.GKE_ZONE }}
+    GKE_NAMESPACE: ${{ vars.GKE_NAMESPACE }}
+    AR_LOCATION: ${{ vars.AR_LOCATION }}
+    AR_REPOSITORY: ${{ vars.AR_REPOSITORY }}
+    IMAGE_TAG: ${{ github.sha }}
+  steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+    - name: Install deployment tooling
+      run: |
+        python3 -m pip install 'uv==0.12.12'
+        uv sync --project infra --frozen
+    - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+      with:
+        project_id: ${{ vars.GCP_PROJECT_ID }}
+        workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+        service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+    - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+    - name: Configure the exact build
+      run: |
+        python3 - <<'PY'
+        import json, os
+        from pathlib import Path
+        cfg=json.loads(Path('infra/config.example.json').read_text())
+        keys={'project':'GCP_PROJECT_ID','cluster':'GKE_CLUSTER','zone':'GKE_ZONE',
+              'namespace':'GKE_NAMESPACE','registry_location':'AR_LOCATION',
+              'registry_repository':'AR_REPOSITORY','image_tag':'IMAGE_TAG'}
+        cfg.update({k:os.environ[v] for k,v in keys.items()})
+        Path('infra/config.json').write_text(json.dumps(cfg))
+        PY
+        gcloud auth configure-docker "${AR_LOCATION}-docker.pkg.dev" --quiet
+    - name: Build all five AMD64 images, including Agent 1
+      run: uv run --project infra python infra/build_images.py
+    - name: Refresh deployment authentication after the build
+      uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+      with:
+        project_id: ${{ vars.GCP_PROJECT_ID }}
+        workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+        service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+    - uses: google-github-actions/get-gke-credentials@3da1e46a907576cefaa90c484278bb5b259dd395 # v3
+      with:
+        project_id: ${{ vars.GCP_PROJECT_ID }}
+        cluster_name: ${{ vars.GKE_CLUSTER }}
+        location: ${{ vars.GKE_ZONE }}
+    - name: Roll out and wait for readiness
+      run: |
+        uv run --project infra python infra/ms5.py deploy --app-only \
+          --context "gke_${GCP_PROJECT_ID}_${GKE_ZONE}_${GKE_CLUSTER}"

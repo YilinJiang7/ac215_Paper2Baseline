@@ -1,0 +1,36 @@
+{
+  "environment": "LOCAL kind, Kubernetes RBAC only, not cloud IAM/OIDC",
+  "subject": "p2b-ms5-deployer@paper2baseline.iam.gserviceaccount.com",
+  "checks": [
+    {
+      "verb": "patch",
+      "resource": "deployments",
+      "allowed": true
+    },
+    {
+      "verb": "get",
+      "resource": "secrets",
+      "allowed": false
+    },
+    {
+      "verb": "patch",
+      "resource": "nodes",
+      "allowed": false
+    },
+    {
+      "verb": "patch",
+      "resource": "persistentvolumeclaims",
+      "allowed": false
+    },
+    {
+      "verb": "create",
+      "resource": "rolebindings",
+      "allowed": false
+    },
+    {
+      "verb": "get",
+      "resource": "configmap/approved-model",
+      "allowed": false
+    }
+  ]
+}

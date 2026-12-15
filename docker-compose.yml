@@ -1,0 +1,123 @@
+services:
+  paper-processor:
+    build:
+      context: .  # repo root: the image also needs agent1/
+      dockerfile: paper_processor/Dockerfile
+    env_file:
+      - .env
+    environment:
+      # Agent 1 calls Gemini on Vertex AI (including the tuned endpoint).
+      # Locally it uses your Application Default Credentials, mounted read-only;
+      # on Cloud Run it uses the attached service account instead.
+      GOOGLE_CLOUD_PROJECT: paper2baseline
+      GOOGLE_APPLICATION_CREDENTIALS: /secrets/adc.json
+    volumes:
+      - shared-data:/data
+      - type: bind
+        source: ${HOME}/.config/gcloud/application_default_credentials.json
+        target: /secrets/adc.json
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:${P2B_PROCESSOR_PORT:-8001}:8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      start_period: 20s
+      retries: 12
+
+  agent-backend:
+    build:
+      context: ./backend
+    env_file:
+      - .env
+    environment:
+      PAPER_PROCESSOR_URL: http://paper-processor:8001
+      DATASET_AGENT_URL: http://dataset-agent:8003
+      RUNNER_URL: http://runner:8002
+      # Agents 2 and 3 call Gemini on Vertex AI with the same credentials as Agent 1.
+      GOOGLE_CLOUD_PROJECT: paper2baseline
+      GOOGLE_APPLICATION_CREDENTIALS: /secrets/adc.json
+    volumes:
+      - shared-data:/data
+      - type: bind
+        source: ${HOME}/.config/gcloud/application_default_credentials.json
+        target: /secrets/adc.json
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      paper-processor:
+        condition: service_healthy
+      dataset-agent:
+        condition: service_healthy
+      runner:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${P2B_BACKEND_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      start_period: 20s
+      retries: 12
+
+  dataset-agent:
+    build:
+      context: ./dataset_agent
+    env_file:
+      - .env
+    environment:
+      GOOGLE_CLOUD_PROJECT: paper2baseline
+      GOOGLE_APPLICATION_CREDENTIALS: /secrets/adc.json
+    volumes:
+      - shared-data:/data
+      - type: bind
+        source: ${HOME}/.config/gcloud/application_default_credentials.json
+        target: /secrets/adc.json
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8003/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      start_period: 20s
+      retries: 12
+
+  runner:
+    build:
+      context: ./runner
+    volumes:
+      - shared-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      start_period: 20s
+      retries: 12
+
+  # React site served by nginx. The browser only talks to this container;
+  # nginx forwards /api/* to the backend (see frontend/nginx.conf.template).
+  frontend:
+    build:
+      context: ./frontend
+    environment:
+      BACKEND_URL: http://agent-backend:8000
+      PORT: "8501"
+    depends_on:
+      agent-backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${P2B_FRONTEND_PORT:-8501}:8501"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8501/healthz"]
+      interval: 5s
+      timeout: 5s
+      start_period: 10s
+      retries: 12
+
+volumes:
+  shared-data:

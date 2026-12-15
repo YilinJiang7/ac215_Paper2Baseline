@@ -1,0 +1,87 @@
+agent-backend-1    | INFO:     Started server process [1]
+agent-backend-1    | INFO:     Waiting for application startup.
+agent-backend-1    | INFO:     Application startup complete.
+agent-backend-1    | INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+agent-backend-1    | INFO:     192.168.65.1:20506 - "GET /docs HTTP/1.1" 200 OK
+agent-backend-1    | INFO:     192.168.65.1:20506 - "GET /openapi.json HTTP/1.1" 200 OK
+agent-backend-1    | INFO:     192.168.65.1:43948 - "GET /health HTTP/1.1" 200 OK
+agent-backend-1    | 2026-11-10 00:30:06,984 INFO [agent-backend] Sending sample.pdf to Paper Processor
+agent-backend-1    | 2026-11-10 00:30:26,008 INFO [agent-backend] AFC is enabled with max remote calls: 10.
+agent-backend-1    | 2026-11-10 00:30:31,164 INFO [agent-backend] HTTP Request: POST https://aiplatform.googleapis.com/v1beta1/projects/paper2baseline/locations/global/publishers/google/models/gemini-3.8-flash:generateContent "HTTP/1.1 200 OK"
+agent-backend-1    | 2026-11-10 00:30:31,191 INFO [agent-backend] llm_call ok provider=vertex model=gemini-3.8-flash latency_ms=5192 input_tokens=637 output_tokens=81
+agent-backend-1    | 2026-11-10 00:30:31,191 INFO [agent-backend] Retrieval trace paper=88ea9452a3e0 prompt=purpose_select_v1 selected_resources=['problem', 'method', 'experiments']
+agent-backend-1    | 2026-11-10 00:30:31,193 INFO [agent-backend] AFC is enabled with max remote calls: 10.
+agent-backend-1    | 2026-11-10 00:30:36,688 INFO [agent-backend] HTTP Request: POST https://aiplatform.googleapis.com/v1beta1/projects/paper2baseline/locations/global/publishers/google/models/gemini-3.8-flash:generateContent "HTTP/1.1 200 OK"
+agent-backend-1    | 2026-11-10 00:30:36,692 INFO [agent-backend] llm_call ok provider=vertex model=gemini-3.8-flash latency_ms=5499 input_tokens=3409 output_tokens=242
+agent-backend-1    | 2026-11-10 00:30:36,692 INFO [agent-backend] Purpose decision paper=88ea9452a3e0 prompt=purpose_judge_v2 decision=relevant
+agent-backend-1    | 2026-11-10 00:30:36,693 INFO [agent-backend] GitHub search query='"Latent Spherical Flow Policy for Reinforcement Learning with Combinatorial Actions"'
+agent-backend-1    | 2026-11-10 00:30:36,990 INFO [agent-backend] GitHub search query='"LSFLOW"'
+agent-backend-1    | 2026-11-10 00:30:37,508 INFO [agent-backend] GitHub search query='"SRL"'
+agent-backend-1    | 2026-11-10 00:30:38,024 INFO [agent-backend] AFC is enabled with max remote calls: 10.
+agent-backend-1    | 2026-11-10 00:30:46,119 INFO [agent-backend] HTTP Request: POST https://aiplatform.googleapis.com/v1beta1/projects/paper2baseline/locations/global/publishers/google/models/gemini-3.8-flash:generateContent "HTTP/1.1 200 OK"
+agent-backend-1    | 2026-11-10 00:30:46,137 INFO [agent-backend] llm_call ok provider=vertex model=gemini-3.8-flash latency_ms=8114 input_tokens=1838 output_tokens=240
+agent-backend-1    | 2026-11-10 00:30:46,141 INFO [agent-backend] AFC is enabled with max remote calls: 10.
+agent-backend-1    | 2026-11-10 00:30:49,280 INFO [agent-backend] HTTP Request: POST https://aiplatform.googleapis.com/v1beta1/projects/paper2baseline/locations/global/publishers/google/models/gemini-3.8-flash:generateContent "HTTP/1.1 200 OK"
+agent-backend-1    | 2026-11-10 00:30:49,283 INFO [agent-backend] llm_call ok provider=vertex model=gemini-3.8-flash latency_ms=3142 input_tokens=621 output_tokens=51
+agent-backend-1    | 2026-11-10 00:30:49,283 INFO [agent-backend] Code-agent retrieval stage=writer paper=88ea9452a3e0 selected_resources=['method', 'architecture', 'training', 'implementation']
+agent-backend-1    | 2026-11-10 00:30:49,286 INFO [agent-backend] AFC is enabled with max remote calls: 10.
+agent-backend-1    | 2026-11-10 00:32:09,776 INFO [agent-backend] HTTP Request: POST https://aiplatform.googleapis.com/v1beta1/projects/paper2baseline/locations/global/publishers/google/models/gemini-3.8-flash:generateContent "HTTP/1.1 200 OK"
+agent-backend-1    | 2026-11-10 00:32:09,818 INFO [agent-backend] llm_call ok provider=vertex model=gemini-3.8-flash latency_ms=80533 input_tokens=3075 output_tokens=13775
+agent-backend-1    | 2026-11-10 00:32:09,824 INFO [agent-backend] AFC is enabled with max remote calls: 10.
+agent-backend-1    | 2026-11-10 00:32:17,762 INFO [agent-backend] HTTP Request: POST https://aiplatform.googleapis.com/v1beta1/projects/paper2baseline/locations/global/publishers/google/models/gemini-3.8-flash:generateContent "HTTP/1.1 200 OK"
+agent-backend-1    | 2026-11-10 00:32:17,791 INFO [agent-backend] llm_call ok provider=vertex model=gemini-3.8-flash latency_ms=7973 input_tokens=14244 output_tokens=29
+paper-processor-1  | INFO:     Started server process [1]
+paper-processor-1  | INFO:     Waiting for application startup.
+paper-processor-1  | INFO:     Application startup complete.
+paper-processor-1  | INFO:     Uvicorn running on http://0.0.0.0:8001 (Press CTRL+C to quit)
+paper-processor-1  | INFO:     192.168.65.1:23017 - "GET /health HTTP/1.1" 200 OK
+paper-processor-1  | 2026-11-10 00:30:07,232 INFO [paper-processor] Running Agent 1 on sample.pdf (88ea9452a3e0, pipeline_version ab12d6d79303)
+paper-processor-1  | 2026-11-10 00:30:07,755 INFO [paper-processor] AFC is enabled with max remote calls: 10.
+agent-backend-1    | 2026-11-10 00:32:17,791 INFO [agent-backend] Code-agent retrieval stage=reviewer paper=88ea9452a3e0 selected_resources=['method', 'training', 'implementation', 'architecture']
+agent-backend-1    | 2026-11-10 00:32:17,800 INFO [agent-backend] AFC is enabled with max remote calls: 10.
+agent-backend-1    | 2026-11-10 00:35:34,382 INFO [agent-backend] HTTP Request: POST https://aiplatform.googleapis.com/v1beta1/projects/paper2baseline/locations/global/publishers/google/models/gemini-3.8-flash:generateContent "HTTP/1.1 200 OK"
+agent-backend-1    | 2026-11-10 00:35:34,406 INFO [agent-backend] llm_call ok provider=vertex model=gemini-3.8-flash latency_ms=196611 input_tokens=16740 output_tokens=17244
+agent-backend-1    | INFO:     192.168.65.1:54490 - "POST /pipeline HTTP/1.1" 200 OK
+paper-processor-1  | 2026-11-10 00:30:10,680 INFO [paper-processor] HTTP Request: POST https://aiplatform.googleapis.com/v1beta1/projects/paper2baseline/locations/global/publishers/google/models/gemini-3.5-flash-lite:generateContent "HTTP/1.1 200 OK"
+paper-processor-1  | 2026-11-10 00:30:10,762 INFO [paper-processor] AFC is enabled with max remote calls: 10.
+paper-processor-1  | 2026-11-10 00:30:10,764 INFO [paper-processor] AFC is enabled with max remote calls: 10.
+paper-processor-1  | 2026-11-10 00:30:10,765 INFO [paper-processor] AFC is enabled with max remote calls: 10.
+paper-processor-1  | 2026-11-10 00:30:10,767 INFO [paper-processor] AFC is enabled with max remote calls: 10.
+paper-processor-1  | 2026-11-10 00:30:10,769 INFO [paper-processor] AFC is enabled with max remote calls: 10.
+paper-processor-1  | 2026-11-10 00:30:10,771 INFO [paper-processor] AFC is enabled with max remote calls: 10.
+paper-processor-1  | 2026-11-10 00:30:10,773 INFO [paper-processor] AFC is enabled with max remote calls: 10.
+paper-processor-1  | 2026-11-10 00:30:10,775 INFO [paper-processor] AFC is enabled with max remote calls: 10.
+paper-processor-1  | 2026-11-10 00:30:12,999 INFO [paper-processor] HTTP Request: POST https://aiplatform.us.rep.googleapis.com/v1beta1/projects/959795059814/locations/us/endpoints/9195822673509220352:generateContent "HTTP/1.1 200 OK"
+paper-processor-1  | 2026-11-10 00:30:12,999 INFO [paper-processor] HTTP Request: POST https://aiplatform.us.rep.googleapis.com/v1beta1/projects/959795059814/locations/us/endpoints/9195822673509220352:generateContent "HTTP/1.1 200 OK"
+paper-processor-1  | 2026-11-10 00:30:13,008 INFO [paper-processor] AFC is enabled with max remote calls: 10.
+paper-processor-1  | 2026-11-10 00:30:13,013 INFO [paper-processor] AFC is enabled with max remote calls: 10.
+paper-processor-1  | 2026-11-10 00:30:13,133 INFO [paper-processor] HTTP Request: POST https://aiplatform.us.rep.googleapis.com/v1beta1/projects/959795059814/locations/us/endpoints/9195822673509220352:generateContent "HTTP/1.1 200 OK"
+paper-processor-1  | 2026-11-10 00:30:13,135 INFO [paper-processor] AFC is enabled with max remote calls: 10.
+paper-processor-1  | 2026-11-10 00:30:13,317 INFO [paper-processor] HTTP Request: POST https://aiplatform.us.rep.googleapis.com/v1beta1/projects/959795059814/locations/us/endpoints/9195822673509220352:generateContent "HTTP/1.1 200 OK"
+paper-processor-1  | 2026-11-10 00:30:13,326 INFO [paper-processor] AFC is enabled with max remote calls: 10.
+paper-processor-1  | 2026-11-10 00:30:13,625 INFO [paper-processor] HTTP Request: POST https://aiplatform.us.rep.googleapis.com/v1beta1/projects/959795059814/locations/us/endpoints/9195822673509220352:generateContent "HTTP/1.1 200 OK"
+paper-processor-1  | 2026-11-10 00:30:13,633 INFO [paper-processor] AFC is enabled with max remote calls: 10.
+paper-processor-1  | 2026-11-10 00:30:13,718 INFO [paper-processor] HTTP Request: POST https://aiplatform.us.rep.googleapis.com/v1beta1/projects/959795059814/locations/us/endpoints/9195822673509220352:generateContent "HTTP/1.1 200 OK"
+paper-processor-1  | 2026-11-10 00:30:13,724 INFO [paper-processor] AFC is enabled with max remote calls: 10.
+paper-processor-1  | 2026-11-10 00:30:14,156 INFO [paper-processor] HTTP Request: POST https://aiplatform.us.rep.googleapis.com/v1beta1/projects/959795059814/locations/us/endpoints/9195822673509220352:generateContent "HTTP/1.1 200 OK"
+paper-processor-1  | 2026-11-10 00:30:14,160 INFO [paper-processor] AFC is enabled with max remote calls: 10.
+paper-processor-1  | 2026-11-10 00:30:14,669 INFO [paper-processor] HTTP Request: POST https://aiplatform.us.rep.googleapis.com/v1beta1/projects/959795059814/locations/us/endpoints/9195822673509220352:generateContent "HTTP/1.1 200 OK"
+paper-processor-1  | 2026-11-10 00:30:14,673 INFO [paper-processor] AFC is enabled with max remote calls: 10.
+paper-processor-1  | 2026-11-10 00:30:15,190 INFO [paper-processor] HTTP Request: POST https://aiplatform.us.rep.googleapis.com/v1beta1/projects/959795059814/locations/us/endpoints/9195822673509220352:generateContent "HTTP/1.1 200 OK"
+paper-processor-1  | 2026-11-10 00:30:15,192 INFO [paper-processor] AFC is enabled with max remote calls: 10.
+paper-processor-1  | 2026-11-10 00:30:15,200 INFO [paper-processor] HTTP Request: POST https://aiplatform.us.rep.googleapis.com/v1beta1/projects/959795059814/locations/us/endpoints/9195822673509220352:generateContent "HTTP/1.1 200 OK"
+paper-processor-1  | 2026-11-10 00:30:15,202 INFO [paper-processor] AFC is enabled with max remote calls: 10.
+paper-processor-1  | 2026-11-10 00:30:15,230 INFO [paper-processor] HTTP Request: POST https://aiplatform.us.rep.googleapis.com/v1beta1/projects/959795059814/locations/us/endpoints/9195822673509220352:generateContent "HTTP/1.1 200 OK"
+paper-processor-1  | 2026-11-10 00:30:15,233 INFO [paper-processor] AFC is enabled with max remote calls: 10.
+paper-processor-1  | 2026-11-10 00:30:15,693 INFO [paper-processor] HTTP Request: POST https://aiplatform.us.rep.googleapis.com/v1beta1/projects/959795059814/locations/us/endpoints/9195822673509220352:generateContent "HTTP/1.1 200 OK"
+paper-processor-1  | 2026-11-10 00:30:15,694 INFO [paper-processor] HTTP Request: POST https://aiplatform.us.rep.googleapis.com/v1beta1/projects/959795059814/locations/us/endpoints/9195822673509220352:generateContent "HTTP/1.1 200 OK"
+paper-processor-1  | 2026-11-10 00:30:16,616 INFO [paper-processor] HTTP Request: POST https://aiplatform.us.rep.googleapis.com/v1beta1/projects/959795059814/locations/us/endpoints/9195822673509220352:generateContent "HTTP/1.1 200 OK"
+paper-processor-1  | 2026-11-10 00:30:16,617 INFO [paper-processor] HTTP Request: POST https://aiplatform.us.rep.googleapis.com/v1beta1/projects/959795059814/locations/us/endpoints/9195822673509220352:generateContent "HTTP/1.1 200 OK"
+paper-processor-1  | 2026-11-10 00:30:17,023 INFO [paper-processor] HTTP Request: POST https://aiplatform.us.rep.googleapis.com/v1beta1/projects/959795059814/locations/us/endpoints/9195822673509220352:generateContent "HTTP/1.1 200 OK"
+paper-processor-1  | 2026-11-10 00:30:18,048 INFO [paper-processor] HTTP Request: POST https://aiplatform.us.rep.googleapis.com/v1beta1/projects/959795059814/locations/us/endpoints/9195822673509220352:generateContent "HTTP/1.1 200 OK"
+paper-processor-1  | 2026-11-10 00:30:18,113 INFO [paper-processor] HTTP Request: POST https://aiplatform.us.rep.googleapis.com/v1beta1/projects/959795059814/locations/us/endpoints/9195822673509220352:generateContent "HTTP/1.1 200 OK"
+paper-processor-1  | 2026-11-10 00:30:18,423 INFO [paper-processor] HTTP Request: POST https://aiplatform.us.rep.googleapis.com/v1beta1/projects/959795059814/locations/us/endpoints/9195822673509220352:generateContent "HTTP/1.1 200 OK"
+paper-processor-1  | 2026-11-10 00:30:18,433 INFO [paper-processor] AFC is enabled with max remote calls: 10.
+paper-processor-1  | 2026-11-10 00:30:25,135 INFO [paper-processor] HTTP Request: POST https://aiplatform.googleapis.com/v1beta1/projects/paper2baseline/locations/global/publishers/google/models/gemini-3.8-flash:generateContent "HTTP/1.1 200 OK"
+paper-processor-1  | 2026-11-10 00:30:25,183 INFO [paper-processor] Created Paper Skill 88ea9452a3e0: resources=['abstract', 'introduction', 'problem', 'method', 'architecture', 'implementation', 'related_work', 'experiments', 'conclusion', 'limitations', 'training', 'data', 'results'] stats={'pages': 28, 'units': 23, 'summarized': 19, 'missing': 0, 'seconds': 17.9}
+paper-processor-1  | INFO:     172.19.0.3:45174 - "POST /process HTTP/1.1" 200 OK

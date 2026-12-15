@@ -1,0 +1,203 @@
+{
+  "evaluation": "Base vs Tuned on Test",
+  "unit_count": 61,
+  "reference_kind": "teacher",
+  "base_model": "gemini-3.5-flash-lite",
+  "tuned_model": "projects/959795059814/locations/us/endpoints/9195822673509220352",
+  "inputs_sha256": "2f05f7418451245344b2b6569c45fe0c30b737910e342f7b94d21e524f42e8fc",
+  "git_commit": "f6347b17417aa957ef65f2a221f709738be2cbac",
+  "git_dirty": true,
+  "deterministic": {
+    "all_attempts": {
+      "base": {
+        "attempts": 61,
+        "successes": 60,
+        "success_rate": 0.9836065573770492,
+        "request_errors": 0,
+        "invalid_outputs": 1,
+        "schema_valid_rate_on_responses": 0.9836065573770492,
+        "fact_quotes_valid": 158,
+        "facts_total": 196,
+        "fact_quote_valid_rate": 0.8061224489795918,
+        "tag_quote_valid_rate": 0.8714285714285714,
+        "mean_success_latency_seconds": 2.244501666666667,
+        "mean_summary_words": 71.0,
+        "teacher_tag_tp": 37,
+        "teacher_tag_fp": 22,
+        "teacher_tag_fn": 66,
+        "teacher_tag_precision_micro": 0.6271186440677966,
+        "teacher_tag_recall_micro": 0.3592233009708738,
+        "teacher_tag_f1_micro": 0.4567901234567901
+      },
+      "tuned": {
+        "attempts": 61,
+        "successes": 61,
+        "success_rate": 1.0,
+        "request_errors": 0,
+        "invalid_outputs": 0,
+        "schema_valid_rate_on_responses": 1.0,
+        "fact_quotes_valid": 233,
+        "facts_total": 290,
+        "fact_quote_valid_rate": 0.803448275862069,
+        "tag_quote_valid_rate": 0.8387096774193549,
+        "mean_success_latency_seconds": 2.708899999999999,
+        "mean_summary_words": 88.9672131147541,
+        "teacher_tag_tp": 47,
+        "teacher_tag_fp": 31,
+        "teacher_tag_fn": 59,
+        "teacher_tag_precision_micro": 0.6025641025641025,
+        "teacher_tag_recall_micro": 0.44339622641509435,
+        "teacher_tag_f1_micro": 0.5108695652173914
+      }
+    },
+    "paired_success_count": 60,
+    "paired_successes": {
+      "base": {
+        "attempts": 60,
+        "successes": 60,
+        "success_rate": 1.0,
+        "request_errors": 0,
+        "invalid_outputs": 0,
+        "schema_valid_rate_on_responses": 1.0,
+        "fact_quotes_valid": 158,
+        "facts_total": 196,
+        "fact_quote_valid_rate": 0.8061224489795918,
+        "tag_quote_valid_rate": 0.8714285714285714,
+        "mean_success_latency_seconds": 2.244501666666667,
+        "mean_summary_words": 71.0,
+        "teacher_tag_tp": 37,
+        "teacher_tag_fp": 22,
+        "teacher_tag_fn": 66,
+        "teacher_tag_precision_micro": 0.6271186440677966,
+        "teacher_tag_recall_micro": 0.3592233009708738,
+        "teacher_tag_f1_micro": 0.4567901234567901
+      },
+      "tuned": {
+        "attempts": 60,
+        "successes": 60,
+        "success_rate": 1.0,
+        "request_errors": 0,
+        "invalid_outputs": 0,
+        "schema_valid_rate_on_responses": 1.0,
+        "fact_quotes_valid": 221,
+        "facts_total": 278,
+        "fact_quote_valid_rate": 0.7949640287769785,
+        "tag_quote_valid_rate": 0.8444444444444444,
+        "mean_success_latency_seconds": 2.6755099999999987,
+        "mean_summary_words": 88.58333333333333,
+        "teacher_tag_tp": 46,
+        "teacher_tag_fp": 30,
+        "teacher_tag_fn": 57,
+        "teacher_tag_precision_micro": 0.6052631578947368,
+        "teacher_tag_recall_micro": 0.44660194174757284,
+        "teacher_tag_f1_micro": 0.5139664804469274
+      }
+    },
+    "limitations": [
+      "Quote validity is not semantic factual support.",
+      "Semantic scores, when available, are stored separately in judge_summary.json.",
+      "Tag scores use cleaned predictions; quote rates use raw predictions.",
+      "Undefined rates are null; failed calls are counted separately.",
+      "Tag agreement uses unreviewed teacher labels, not human gold or ground-truth accuracy."
+    ],
+    "reference_kind": "teacher",
+    "request_history": {
+      "total_requests": 123,
+      "per_variant": {
+        "base": {
+          "requests": 62,
+          "successful_requests": 60,
+          "invalid_outputs": 2,
+          "request_errors": 0
+        },
+        "tuned": {
+          "requests": 61,
+          "successful_requests": 61,
+          "invalid_outputs": 0,
+          "request_errors": 0
+        }
+      }
+    }
+  },
+  "judge": {
+    "all_candidates": {
+      "base": {
+        "attempted_candidates": 60,
+        "judged_candidates": 60,
+        "judge_errors": 0,
+        "summary_faithfulness_mean": 4.866666666666666,
+        "key_detail_coverage_mean": 3.816666666666667,
+        "supported_facts": 157,
+        "candidate_facts": 158,
+        "fact_support_rate": 0.9936708860759493,
+        "teacher_fact_agreement_coverage_rate": 0.4105263157894737
+      },
+      "tuned": {
+        "attempted_candidates": 61,
+        "judged_candidates": 61,
+        "judge_errors": 0,
+        "summary_faithfulness_mean": 4.885245901639344,
+        "key_detail_coverage_mean": 3.9672131147540983,
+        "supported_facts": 226,
+        "candidate_facts": 233,
+        "fact_support_rate": 0.9699570815450643,
+        "teacher_fact_agreement_coverage_rate": 0.5340050377833753
+      }
+    },
+    "paired_success_count": 60,
+    "paired_successes": {
+      "base": {
+        "attempted_candidates": 60,
+        "judged_candidates": 60,
+        "judge_errors": 0,
+        "summary_faithfulness_mean": 4.866666666666666,
+        "key_detail_coverage_mean": 3.816666666666667,
+        "supported_facts": 157,
+        "candidate_facts": 158,
+        "fact_support_rate": 0.9936708860759493,
+        "teacher_fact_agreement_coverage_rate": 0.4105263157894737
+      },
+      "tuned": {
+        "attempted_candidates": 60,
+        "judged_candidates": 60,
+        "judge_errors": 0,
+        "summary_faithfulness_mean": 4.883333333333334,
+        "key_detail_coverage_mean": 3.966666666666667,
+        "supported_facts": 214,
+        "candidate_facts": 221,
+        "fact_support_rate": 0.9683257918552036,
+        "teacher_fact_agreement_coverage_rate": 0.5263157894736842
+      }
+    },
+    "paired_tuned_minus_base": {
+      "summary_faithfulness_mean": 0.016666666666667496,
+      "key_detail_coverage_mean": 0.1499999999999999,
+      "fact_support_rate": -0.025345094220745712,
+      "teacher_fact_agreement_coverage_rate": 0.1157894736842105
+    },
+    "limitations": [
+      "Single LLM judge; scores are estimates, not human-verified ground truth.",
+      "Judge is the teacher model family; preference toward teacher-style outputs is possible.",
+      "Semantic scores evaluate cleaned runtime outputs, not raw predictions.",
+      "Teacher references are unreviewed; teacher agreement/coverage is not ground-truth accuracy or recall."
+    ],
+    "reference_kind": "teacher"
+  },
+  "wandb": {
+    "id": "um6rfhrw",
+    "entity": "ylesia2002-harvard-university",
+    "project": "paper2baseline",
+    "mode": "online",
+    "url": "https://forge.coreweave.com/wandb/ylesia2002-harvard-university/paper2baseline/runs/um6rfhrw",
+    "name": "Base vs Tuned on Test"
+  },
+  "failed_units": [
+    {
+      "unit_id": "2107.09645:u5",
+      "variant": "base",
+      "status": "invalid_output",
+      "error_type": "JSONDecodeError",
+      "error": "Invalid \\uXXXX escape: line 56 column 64681 (char 67612)"
+    }
+  ]
+}

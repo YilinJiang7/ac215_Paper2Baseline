@@ -1,0 +1,58 @@
+{
+  "checked_at": "2026-12-13T02:24:20.199916+00:00",
+  "context": "gke_paper2baseline_us-central1-a_paper2baseline-ms5",
+  "scope": "Workload Identity and endpoint access; not a model quality evaluation",
+  "checks": {
+    "agent-backend": {
+      "model": "gemini-3.8-flash",
+      "location": "global",
+      "service_account": "p2b-ms5-runtime@paper2baseline.iam.gserviceaccount.com",
+      "status": "passed",
+      "finish_reason": "FinishReason.STOP",
+      "usage": {
+        "candidates_token_count": 1,
+        "candidates_tokens_details": [
+          {
+            "modality": "TEXT",
+            "token_count": 1
+          }
+        ],
+        "prompt_token_count": 6,
+        "prompt_tokens_details": [
+          {
+            "modality": "TEXT",
+            "token_count": 6
+          }
+        ],
+        "thoughts_token_count": 57,
+        "total_token_count": 64,
+        "traffic_type": "ON_DEMAND"
+      }
+    },
+    "paper-processor": {
+      "model": "projects/959795059814/locations/us/endpoints/8538156390424772608",
+      "location": "us",
+      "service_account": "p2b-ms5-runtime@paper2baseline.iam.gserviceaccount.com",
+      "status": "passed",
+      "finish_reason": "FinishReason.STOP",
+      "usage": {
+        "candidates_token_count": 1,
+        "candidates_tokens_details": [
+          {
+            "modality": "TEXT",
+            "token_count": 1
+          }
+        ],
+        "prompt_token_count": 6,
+        "prompt_tokens_details": [
+          {
+            "modality": "TEXT",
+            "token_count": 6
+          }
+        ],
+        "total_token_count": 7,
+        "traffic_type": "ON_DEMAND"
+      }
+    }
+  }
+}

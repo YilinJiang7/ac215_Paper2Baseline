@@ -1,0 +1,615 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: paper2baseline
+  labels:
+    app.kubernetes.io/part-of: paper2baseline
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: model-runtime
+  annotations:
+    iam.gke.io/gcp-service-account: p2b-ms5-runtime@paper2baseline.iam.gserviceaccount.com
+  namespace: paper2baseline
+  labels:
+    app.kubernetes.io/part-of: paper2baseline
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: runner
+  namespace: paper2baseline
+  labels:
+    app.kubernetes.io/part-of: paper2baseline
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: frontend
+  namespace: paper2baseline
+  labels:
+    app.kubernetes.io/part-of: paper2baseline
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: application-config
+  namespace: paper2baseline
+  labels:
+    app.kubernetes.io/part-of: paper2baseline
+data:
+  LLM_PROVIDER: vertex
+  GEMINI_MODEL: gemini-3.8-flash
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: paper2baseline
+  labels:
+    app.kubernetes.io/part-of: paper2baseline
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: frontend
+        app.kubernetes.io/part-of: paper2baseline
+    spec:
+      serviceAccountName: frontend
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 600
+      containers:
+      - name: frontend
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/frontend:416a901983bc31c3ae25cde07293aa16cd34e76f
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: http
+          containerPort: 8501
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: '1'
+            memory: 1Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+        startupProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 5
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 5
+          timeoutSeconds: 3
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 20
+          timeoutSeconds: 5
+          failureThreshold: 6
+        env:
+        - name: BACKEND_URL
+          value: http://agent-backend:8000
+        - name: PORT
+          value: '8501'
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: paper2baseline
+  labels:
+    app.kubernetes.io/part-of: paper2baseline
+spec:
+  selector:
+    app.kubernetes.io/name: frontend
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+  type: LoadBalancer
+  sessionAffinity: ClientIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-backend
+  namespace: paper2baseline
+  labels:
+    app.kubernetes.io/part-of: paper2baseline
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-backend
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-backend
+        app.kubernetes.io/part-of: paper2baseline
+      annotations:
+        gke-gcsfuse/volumes: 'true'
+        gke-gcsfuse/cpu-request: 100m
+        gke-gcsfuse/cpu-limit: '1'
+        gke-gcsfuse/memory-request: 128Mi
+        gke-gcsfuse/memory-limit: 512Mi
+        gke-gcsfuse/ephemeral-storage-request: 256Mi
+        gke-gcsfuse/ephemeral-storage-limit: 2Gi
+    spec:
+      serviceAccountName: model-runtime
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 600
+      containers:
+      - name: agent-backend
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/agent-backend:416a901983bc31c3ae25cde07293aa16cd34e76f
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: http
+          containerPort: 8000
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: '1'
+            memory: 1Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+        startupProbe:
+          httpGet:
+            path: /health
+            port: http
+          periodSeconds: 5
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: http
+          periodSeconds: 5
+          timeoutSeconds: 3
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+          periodSeconds: 20
+          timeoutSeconds: 5
+          failureThreshold: 6
+        volumeMounts:
+        - name: shared-data
+          mountPath: /data
+        envFrom:
+        - configMapRef:
+            name: application-config
+        - secretRef:
+            name: application-secrets
+            optional: true
+        env:
+        - name: DATA_ROOT
+          value: /data
+        - name: GOOGLE_CLOUD_PROJECT
+          value: paper2baseline
+        - name: GOOGLE_CLOUD_LOCATION
+          value: global
+        - name: PAPER_PROCESSOR_URL
+          value: http://paper-processor:8001
+        - name: DATASET_AGENT_URL
+          value: http://dataset-agent:8003
+        - name: RUNNER_URL
+          value: http://runner:8002
+        - name: AGENT4_GOOGLE_AUTH
+          value: 'false'
+        - name: PAPER_PROCESSOR_TIMEOUT
+          value: '900'
+      nodeSelector:
+        paper2baseline.io/data-node: 'true'
+      volumes:
+      - name: shared-data
+        csi:
+          driver: gcsfuse.csi.storage.gke.io
+          volumeAttributes:
+            bucketName: paper2baseline-data-2026
+            skipCSIBucketAccessCheck: 'true'
+            mountOptions: implicit-dirs,only-dir=runtime,rename-dir-limit=10000,metadata-cache:ttl-secs:0,metadata-cache:negative-ttl-secs:0,kernel-list-cache-ttl-secs=0,file-mode=600,dir-mode=700
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-backend
+  namespace: paper2baseline
+  labels:
+    app.kubernetes.io/part-of: paper2baseline
+spec:
+  selector:
+    app.kubernetes.io/name: agent-backend
+  ports:
+  - name: http
+    port: 8000
+    targetPort: http
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paper-processor
+  namespace: paper2baseline
+  labels:
+    app.kubernetes.io/part-of: paper2baseline
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: paper-processor
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: paper-processor
+        app.kubernetes.io/part-of: paper2baseline
+      annotations:
+        gke-gcsfuse/volumes: 'true'
+        gke-gcsfuse/cpu-request: 100m
+        gke-gcsfuse/cpu-limit: '1'
+        gke-gcsfuse/memory-request: 128Mi
+        gke-gcsfuse/memory-limit: 512Mi
+        gke-gcsfuse/ephemeral-storage-request: 256Mi
+        gke-gcsfuse/ephemeral-storage-limit: 2Gi
+    spec:
+      serviceAccountName: model-runtime
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 600
+      containers:
+      - name: paper-processor
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/paper-processor:416a901983bc31c3ae25cde07293aa16cd34e76f
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: http
+          containerPort: 8001
+        resources:
+          requests:
+            cpu: 200m
+            memory: 384Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+        startupProbe:
+          httpGet:
+            path: /health
+            port: http
+          periodSeconds: 5
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: http
+          periodSeconds: 5
+          timeoutSeconds: 3
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+          periodSeconds: 20
+          timeoutSeconds: 5
+          failureThreshold: 6
+        volumeMounts:
+        - name: shared-data
+          mountPath: /data
+        envFrom:
+        - configMapRef:
+            name: application-config
+        env:
+        - name: AGENT1_UNIT_MODEL
+          valueFrom:
+            configMapKeyRef:
+              name: approved-model
+              key: AGENT1_UNIT_MODEL
+        - name: DATA_ROOT
+          value: /data
+        - name: GOOGLE_CLOUD_PROJECT
+          value: paper2baseline
+        - name: GOOGLE_CLOUD_LOCATION
+          value: global
+      nodeSelector:
+        paper2baseline.io/data-node: 'true'
+      volumes:
+      - name: shared-data
+        csi:
+          driver: gcsfuse.csi.storage.gke.io
+          volumeAttributes:
+            bucketName: paper2baseline-data-2026
+            skipCSIBucketAccessCheck: 'true'
+            mountOptions: implicit-dirs,only-dir=runtime,rename-dir-limit=10000,metadata-cache:ttl-secs:0,metadata-cache:negative-ttl-secs:0,kernel-list-cache-ttl-secs=0,file-mode=600,dir-mode=700
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: paper-processor
+  namespace: paper2baseline
+  labels:
+    app.kubernetes.io/part-of: paper2baseline
+spec:
+  selector:
+    app.kubernetes.io/name: paper-processor
+  ports:
+  - name: http
+    port: 8001
+    targetPort: http
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dataset-agent
+  namespace: paper2baseline
+  labels:
+    app.kubernetes.io/part-of: paper2baseline
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dataset-agent
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: dataset-agent
+        app.kubernetes.io/part-of: paper2baseline
+      annotations:
+        gke-gcsfuse/volumes: 'true'
+        gke-gcsfuse/cpu-request: 100m
+        gke-gcsfuse/cpu-limit: '1'
+        gke-gcsfuse/memory-request: 128Mi
+        gke-gcsfuse/memory-limit: 512Mi
+        gke-gcsfuse/ephemeral-storage-request: 256Mi
+        gke-gcsfuse/ephemeral-storage-limit: 2Gi
+    spec:
+      serviceAccountName: model-runtime
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 600
+      containers:
+      - name: dataset-agent
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/dataset-agent:416a901983bc31c3ae25cde07293aa16cd34e76f
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: http
+          containerPort: 8003
+        resources:
+          requests:
+            cpu: 150m
+            memory: 384Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+        startupProbe:
+          httpGet:
+            path: /health
+            port: http
+          periodSeconds: 5
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: http
+          periodSeconds: 5
+          timeoutSeconds: 3
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+          periodSeconds: 20
+          timeoutSeconds: 5
+          failureThreshold: 6
+        volumeMounts:
+        - name: shared-data
+          mountPath: /data
+        envFrom:
+        - configMapRef:
+            name: application-config
+        env:
+        - name: DATA_ROOT
+          value: /data
+        - name: GOOGLE_CLOUD_PROJECT
+          value: paper2baseline
+        - name: GOOGLE_CLOUD_LOCATION
+          value: global
+      nodeSelector:
+        paper2baseline.io/data-node: 'true'
+      volumes:
+      - name: shared-data
+        csi:
+          driver: gcsfuse.csi.storage.gke.io
+          volumeAttributes:
+            bucketName: paper2baseline-data-2026
+            skipCSIBucketAccessCheck: 'true'
+            mountOptions: implicit-dirs,only-dir=runtime,rename-dir-limit=10000,metadata-cache:ttl-secs:0,metadata-cache:negative-ttl-secs:0,kernel-list-cache-ttl-secs=0,file-mode=600,dir-mode=700
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dataset-agent
+  namespace: paper2baseline
+  labels:
+    app.kubernetes.io/part-of: paper2baseline
+spec:
+  selector:
+    app.kubernetes.io/name: dataset-agent
+  ports:
+  - name: http
+    port: 8003
+    targetPort: http
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: runner
+  namespace: paper2baseline
+  labels:
+    app.kubernetes.io/part-of: paper2baseline
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: runner
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: runner
+        app.kubernetes.io/part-of: paper2baseline
+      annotations:
+        gke-gcsfuse/volumes: 'true'
+        gke-gcsfuse/cpu-request: 100m
+        gke-gcsfuse/cpu-limit: '1'
+        gke-gcsfuse/memory-request: 128Mi
+        gke-gcsfuse/memory-limit: 512Mi
+        gke-gcsfuse/ephemeral-storage-request: 256Mi
+        gke-gcsfuse/ephemeral-storage-limit: 2Gi
+    spec:
+      serviceAccountName: runner
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 600
+      containers:
+      - name: runner
+        image: us-central1-docker.pkg.dev/paper2baseline/paper2baseline/runner:416a901983bc31c3ae25cde07293aa16cd34e76f
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: http
+          containerPort: 8002
+        resources:
+          requests:
+            cpu: 300m
+            memory: 768Mi
+          limits:
+            cpu: '2'
+            memory: 3Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+            add:
+            - CHOWN
+            - DAC_OVERRIDE
+            - SETUID
+            - SETGID
+        startupProbe:
+          httpGet:
+            path: /health
+            port: http
+          periodSeconds: 5
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: http
+          periodSeconds: 5
+          timeoutSeconds: 3
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+          periodSeconds: 20
+          timeoutSeconds: 5
+          failureThreshold: 6
+        volumeMounts:
+        - name: shared-data
+          mountPath: /data
+        - name: scratch
+          mountPath: /work
+        env:
+        - name: DATA_ROOT
+          value: /data
+        - name: RUNNER_SANDBOX_USER
+          value: sandbox
+        - name: RUNNER_WORK_DIR
+          value: /work
+        - name: RUNNER_BASE_PYTHON
+          value: /usr/local/bin/python3
+        - name: RUNNER_MEMORY_MB
+          value: '2048'
+      nodeSelector:
+        paper2baseline.io/data-node: 'true'
+      volumes:
+      - name: shared-data
+        csi:
+          driver: gcsfuse.csi.storage.gke.io
+          volumeAttributes:
+            bucketName: paper2baseline-data-2026
+            skipCSIBucketAccessCheck: 'true'
+            mountOptions: implicit-dirs,only-dir=runtime,rename-dir-limit=10000,metadata-cache:ttl-secs:0,metadata-cache:negative-ttl-secs:0,kernel-list-cache-ttl-secs=0,file-mode=600,dir-mode=700
+      - name: scratch
+        emptyDir:
+          sizeLimit: 3Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: runner
+  namespace: paper2baseline
+  labels:
+    app.kubernetes.io/part-of: paper2baseline
+spec:
+  selector:
+    app.kubernetes.io/name: runner
+  ports:
+  - name: http
+    port: 8002
+    targetPort: http
+  type: ClusterIP

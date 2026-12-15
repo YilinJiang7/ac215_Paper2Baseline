@@ -1,0 +1,472 @@
+{
+  "generation_metadata": {
+    "run_id": "eb7f5a624f05",
+    "experiment_id": "eb7f5a624f05",
+    "code_revision": 0,
+    "created_at": "2026-12-02T04:37:19.510751+00:00",
+    "provider": "vertex",
+    "model": "gemini-3.8-flash",
+    "experiment_purpose": "Implement adaptive optimal gradient descent (AdOGD) from Section 4 of the uploaded paper using NumPy, including Equation (36). Create a new runnable implementation for this experiment.\n\nTrain binary logistic regression on CPU with full-batch gradients and L2 regularization 0.01. Compare AdOGD with ordinary gradient descent on identical data and initialization.\n\nRead train.csv and test.csv from P2B_DATA_DIR. Expect numeric columns x1, x2, x3, x4 and a binary label column. Validate the schema; never substitute bundled sample data. Standardize using training-set statistics only.\n\nUse seed 42 and 500 iterations. Handle zero gradient differences safely and document initialization and numerical safeguards.\n\nProvide main.py and write actual computed metrics to metrics.json: initial_loss, final_loss, test_accuracy, baseline_accuracy, gd_final_loss, gd_test_accuracy, runtime_seconds. Treat this as a small-scale method validation, not a full reproduction.",
+    "paper_ids": [
+      "76956e5107a5"
+    ],
+    "selected_resources": {
+      "76956e5107a5": [
+        "method",
+        "implementation"
+      ]
+    },
+    "review": {
+      "changes": [
+        "In optimizer.py:train_adogd(), initialized mu_hat to L_init (L_1) instead of l2_reg, allowing mu_hat to adaptively track the minimal local curvature as max(min(mu_hat, L_k), eps) in accordance with Section 4 and Equation (36).",
+        "Updated README.md and project assumptions to document the corrected running curvature initialization L_hat_1 = mu_hat_1 = L_1 and numerical safeguards."
+      ],
+      "unresolved": [],
+      "rounds": [
+        {
+          "revision": 0,
+          "issues": [
+            "In optimizer.py:train_adogd(), mu_hat is initialized to max(l2_reg, eps) (0.01) instead of L_init (L_1). Because mu_hat is updated via min(mu_hat, L_k), initializing it to the lower bound l2_reg locks mu_hat at 0.01 for all iterations and prevents AdOGD from adaptively tracking minimal curvature from local smoothness estimates as specified in Section 4 and Equation (36). The Writer should initialize both L_hat = L_init and mu_hat = L_init, allowing mu_hat to be updated as max(min(mu_hat, L_k), eps)."
+          ],
+          "blockers": [],
+          "selected_resources": {
+            "76956e5107a5": [
+              "method",
+              "implementation",
+              "experiments"
+            ]
+          },
+          "python_syntax_errors": [],
+          "artifact_errors": []
+        },
+        {
+          "revision": 1,
+          "issues": [],
+          "blockers": [],
+          "selected_resources": {
+            "76956e5107a5": [
+              "method",
+              "implementation",
+              "experiments"
+            ]
+          },
+          "python_syntax_errors": [],
+          "artifact_errors": []
+        }
+      ],
+      "writer_revisions": 1,
+      "selected_resources": {
+        "76956e5107a5": [
+          "method",
+          "implementation",
+          "experiments"
+        ]
+      },
+      "python_syntax_errors": [],
+      "artifact_errors": [],
+      "code_executed": false,
+      "status": "reviewed"
+    },
+    "prompt_versions": {
+      "artifact": "code_artifact_v3",
+      "writer": "code_writer_v1",
+      "review_select": "code_review_select_v1",
+      "reviewer": "code_reviewer_v2",
+      "writer_revision": "code_writer_revision_v1"
+    },
+    "artifact": {
+      "entrypoint": "main.py",
+      "dependency_file": "pyproject.toml",
+      "install_command": [
+        "uv",
+        "sync",
+        "--no-dev",
+        "--no-install-project"
+      ],
+      "run_command": [
+        "uv",
+        "run",
+        "--no-sync",
+        "python",
+        "main.py"
+      ],
+      "requires_python": ">=3.9",
+      "dependencies": [
+        "numpy>=1.22.0",
+        "pandas>=1.4.0"
+      ]
+    },
+    "summary": "Implementation of Adaptive Optimal Gradient Descent (AdOGD) and standard Gradient Descent for L2-regularized binary logistic regression using NumPy.",
+    "assumptions": [
+      "The binary label column in train.csv and test.csv is named 'label' (or fallback 'target' if present), with values in {0, 1}.",
+      "Local curvature estimate L_k is computed via ||grad(x_k) - grad(x_{k-1})|| / ||x_k - x_{k-1}|| with a numerical epsilon floor eps=1e-12 to safely avoid division by zero.",
+      "Running curvature estimators are initialized as L_hat_1 = L_1 and mu_hat_1 = L_1, then tracked as L_hat_k = max(L_hat_{k-1}, L_k) and mu_hat_k = max(min(mu_hat_{k-1}, L_k), eps), with the AdOGD stepsize updated as alpha_k = 2 / (mu_hat_k + L_hat_k) per Equation (36) and Section 4.",
+      "For standard gradient descent baseline, a fixed stepsize of 0.1 is used across 500 full-batch iterations with identical weights initialization."
+    ],
+    "metrics_expected": true,
+    "files": [
+      "pyproject.toml",
+      "README.md",
+      "logistic_model.py",
+      "optimizer.py",
+      "main.py",
+      "_p2b_data.py"
+    ],
+    "entry_command": [
+      "python",
+      "main.py"
+    ]
+  },
+  "dataset_card": {
+    "schema_version": "dataset_card_v1",
+    "run_id": "eb7f5a624f05",
+    "dataset_id": "20261202T043732-5fa03f",
+    "mode": "synthetic",
+    "source": "generated",
+    "repo_id": "",
+    "config": null,
+    "column_mapping": {},
+    "files": [
+      {
+        "path": "train.csv",
+        "format": "csv",
+        "split": "train",
+        "delimiter": ",",
+        "header": true,
+        "rows": 500,
+        "bytes": 15442,
+        "columns": [
+          "x1",
+          "x2",
+          "x3",
+          "x4",
+          "label"
+        ],
+        "label_stats": {
+          "label": {
+            "kind": "classes",
+            "counts": {
+              "0": 261,
+              "1": 239
+            }
+          }
+        }
+      },
+      {
+        "path": "test.csv",
+        "format": "csv",
+        "split": "test",
+        "delimiter": ",",
+        "header": true,
+        "rows": 500,
+        "bytes": 15407,
+        "columns": [
+          "x1",
+          "x2",
+          "x3",
+          "x4",
+          "label"
+        ],
+        "label_stats": {
+          "label": {
+            "kind": "classes",
+            "counts": {
+              "0": 247,
+              "1": 253
+            }
+          }
+        }
+      }
+    ],
+    "requirement": {
+      "needs_data": true,
+      "task": "binary classification",
+      "dataset_name": "",
+      "files": [
+        {
+          "path": "train.csv",
+          "format": "csv",
+          "split": "train",
+          "delimiter": ",",
+          "header": true,
+          "columns": [
+            {
+              "name": "x1",
+              "type": "float",
+              "role": "feature",
+              "classes": null,
+              "shape": null
+            },
+            {
+              "name": "x2",
+              "type": "float",
+              "role": "feature",
+              "classes": null,
+              "shape": null
+            },
+            {
+              "name": "x3",
+              "type": "float",
+              "role": "feature",
+              "classes": null,
+              "shape": null
+            },
+            {
+              "name": "x4",
+              "type": "float",
+              "role": "feature",
+              "classes": null,
+              "shape": null
+            },
+            {
+              "name": "label",
+              "type": "category",
+              "role": "label",
+              "classes": [
+                "0",
+                "1"
+              ],
+              "shape": null
+            }
+          ]
+        },
+        {
+          "path": "test.csv",
+          "format": "csv",
+          "split": "test",
+          "delimiter": ",",
+          "header": true,
+          "columns": [
+            {
+              "name": "x1",
+              "type": "float",
+              "role": "feature",
+              "classes": null,
+              "shape": null
+            },
+            {
+              "name": "x2",
+              "type": "float",
+              "role": "feature",
+              "classes": null,
+              "shape": null
+            },
+            {
+              "name": "x3",
+              "type": "float",
+              "role": "feature",
+              "classes": null,
+              "shape": null
+            },
+            {
+              "name": "x4",
+              "type": "float",
+              "role": "feature",
+              "classes": null,
+              "shape": null
+            },
+            {
+              "name": "label",
+              "type": "category",
+              "role": "label",
+              "classes": [
+                "0",
+                "1"
+              ],
+              "shape": null
+            }
+          ]
+        }
+      ],
+      "notes": "The label column may be named either 'label' or 'target'.",
+      "source": "inferred"
+    },
+    "caps": {
+      "max_rows": 2000,
+      "scan_rows": 20000,
+      "synthetic_rows": 500,
+      "max_bytes": 52428800
+    },
+    "seed": 0,
+    "notes": [
+      "The paper uses synthetic numerical experiments for optimization benchmarks rather than a standard real-world public dataset.",
+      "generated data: scores on it cannot be compared with the paper's results"
+    ],
+    "created_at": "2026-12-02T04:37:32.899269+00:00"
+  },
+  "execution": {
+    "schema_version": "execution_v1",
+    "run_id": "eb7f5a624f05",
+    "execution_id": "20261202T043732-833313",
+    "status": "succeeded",
+    "message": "",
+    "code_sha256": "81364f8ec7977e163481f5358fc1ad03be73e97ada06f879b01380e0939a1407",
+    "code_revision": 0,
+    "spec": {
+      "command": [
+        "python",
+        "main.py"
+      ],
+      "dependency_file": "pyproject.toml",
+      "metrics_path": "metrics.json",
+      "source": "metadata"
+    },
+    "dataset_id": "20261202T043732-5fa03f",
+    "data_dir": "/data/datasets/eb7f5a624f05/20261202T043732-5fa03f",
+    "phases": [
+      {
+        "name": "install",
+        "command": [
+          "/usr/local/bin/python3",
+          "-m",
+          "pip",
+          "--python",
+          "/work/eb7f5a624f05-20261202T043732-833313/venv/bin/python",
+          "install",
+          "--no-input",
+          "--disable-pip-version-check",
+          "-r",
+          "/work/eb7f5a624f05-20261202T043732-833313/requirements.txt"
+        ],
+        "exit_code": 0,
+        "duration_s": 1.489,
+        "timed_out": false,
+        "timeout_s": 300,
+        "logs": {
+          "install": "install.log"
+        },
+        "tails": {
+          "install": "Using CPython 3.11.18 interpreter at: /usr/local/bin/python3\nCreating virtual environment at: /work/eb7f5a624f05-20261202T043732-833313/venv\n[runner] installing: numpy>=1.22.0 pandas>=1.4.0\nLooking in indexes: https://pypi.org/simple, https://download.pytorch.org/whl/cpu\nRequirement already satisfied: numpy>=1.22.0 in /usr/local/lib/python3.11/site-packages (from -r /work/eb7f5a624f05-20261202T043732-833313/requirements.txt (line 1)) (2.4.6)\nRequirement already satisfied: pandas>=1.4.0 in /usr/local/lib/python3.11/site-packages (from -r /work/eb7f5a624f05-20261202T043732-833313/requirements.txt (line 2)) (3.1.2)\nRequirement already satisfied: python-dateutil>=2.9.0 in /usr/local/lib/python3.11/site-packages (from pandas>=1.4.0->-r /work/eb7f5a624f05-20261202T043732-833313/requirements.txt (line 2)) (4.0.0)\nRequirement already satisfied: tzdata in /usr/local/lib/python3.11/site-packages (from python-dateutil>=2.9.0->pandas>=1.4.0->-r /work/eb7f5a624f05-20261202T043732-833313/requirements.txt (line 2)) (2026.6)\n"
+        },
+        "truncated": {
+          "install": false
+        }
+      },
+      {
+        "name": "run",
+        "command": [
+          "python",
+          "main.py"
+        ],
+        "exit_code": 0,
+        "duration_s": 1.378,
+        "timed_out": false,
+        "timeout_s": 600,
+        "logs": {
+          "stdout": "stdout.log",
+          "stderr": "stderr.log"
+        },
+        "tails": {
+          "stdout": "Training complete.\nInitial Loss:       0.6882\nAdOGD Final Loss:   0.4705 | Test Acc: 0.7660\nGD Final Loss:      0.4705 | Test Acc: 0.7660\nBaseline Test Acc:  0.4940\nRuntime:            0.107s\n",
+          "stderr": ""
+        },
+        "truncated": {
+          "stdout": false,
+          "stderr": false
+        }
+      }
+    ],
+    "error_summary": "",
+    "metrics_raw": {
+      "initial_loss": 0.688229,
+      "final_loss": 0.470476,
+      "test_accuracy": 0.766,
+      "baseline_accuracy": 0.494,
+      "gd_final_loss": 0.470476,
+      "gd_test_accuracy": 0.766,
+      "runtime_seconds": 0.1069
+    },
+    "metrics_error": "",
+    "output_files": [
+      {
+        "path": "metrics.json",
+        "bytes": 199,
+        "copied": true
+      }
+    ],
+    "limits": {
+      "max_file_mb": 1024
+    },
+    "created_at": "2026-12-02T04:37:32.965102+00:00",
+    "started_at": "2026-12-02T04:37:32.975015+00:00",
+    "finished_at": "2026-12-02T04:37:36.385011+00:00"
+  },
+  "evaluation": {
+    "schema_version": "evaluation_v1",
+    "run_id": "eb7f5a624f05",
+    "execution_id": "20261202T043732-833313",
+    "code_sha256": "81364f8ec7977e163481f5358fc1ad03be73e97ada06f879b01380e0939a1407",
+    "code_revision": 0,
+    "execution_status": "succeeded",
+    "verdict": "ok",
+    "needs_repair": false,
+    "failed_stage": null,
+    "reason": "The implementation trains successfully, clearly improves over the baseline accuracy, and both AdOGD and GD converge to the same minimum on the convex objective after 500 iterations.",
+    "suggestions": [],
+    "error_summary": "",
+    "metrics": {
+      "initial_loss": 0.688229,
+      "final_loss": 0.470476,
+      "test_accuracy": 0.766,
+      "baseline_accuracy": 0.494,
+      "gd_final_loss": 0.470476,
+      "gd_test_accuracy": 0.766,
+      "runtime_seconds": 0.1069
+    },
+    "invalid_metrics": [],
+    "metrics_expected": true,
+    "comparability": "not_comparable",
+    "baseline": {
+      "file": "test.csv",
+      "split": "test",
+      "label": "label",
+      "kind": "classes",
+      "n_classes": 2,
+      "majority_accuracy": 0.506,
+      "chance_accuracy": 0.5
+    },
+    "paper_reported": [],
+    "dataset": {
+      "dataset_id": "20261202T043732-5fa03f",
+      "mode": "synthetic",
+      "source": "generated",
+      "task": "binary classification",
+      "files": [
+        {
+          "path": "train.csv",
+          "format": "csv",
+          "split": "train",
+          "rows": 500,
+          "columns": [
+            "x1",
+            "x2",
+            "x3",
+            "x4",
+            "label"
+          ]
+        },
+        {
+          "path": "test.csv",
+          "format": "csv",
+          "split": "test",
+          "rows": 500,
+          "columns": [
+            "x1",
+            "x2",
+            "x3",
+            "x4",
+            "label"
+          ]
+        }
+      ],
+      "notes": [
+        "The paper uses synthetic numerical experiments for optimization benchmarks rather than a standard real-world public dataset.",
+        "generated data: scores on it cannot be compared with the paper's results"
+      ]
+    },
+    "evaluated_by": "llm",
+    "prompt_version": "result_eval_v1",
+    "model": "gemini-3.8-flash",
+    "created_at": "2026-12-02T04:37:45.351563+00:00"
+  }
+}

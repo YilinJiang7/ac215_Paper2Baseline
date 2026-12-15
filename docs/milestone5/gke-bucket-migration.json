@@ -1,0 +1,53 @@
+{
+  "checked_at": "2026-12-13T03:38:24.227568+00:00",
+  "bucket": "paper2baseline-data-2026",
+  "prefix": "runtime",
+  "old_pvc_file_count_before_switch": 0,
+  "old_pvc_retained": true,
+  "application_images_unchanged": true,
+  "model_config_unchanged": true,
+  "application_images": {
+    "agent-backend": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/agent-backend:416a901983bc31c3ae25cde07293aa16cd34e76f",
+    "dataset-agent": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/dataset-agent:416a901983bc31c3ae25cde07293aa16cd34e76f",
+    "frontend": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/frontend:416a901983bc31c3ae25cde07293aa16cd34e76f",
+    "paper-processor": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/paper-processor:416a901983bc31c3ae25cde07293aa16cd34e76f",
+    "runner": "us-central1-docker.pkg.dev/paper2baseline/paper2baseline/runner:416a901983bc31c3ae25cde07293aa16cd34e76f"
+  },
+  "deployments": {
+    "agent-backend": {
+      "desired": 1,
+      "ready": 1
+    },
+    "dataset-agent": {
+      "desired": 1,
+      "ready": 1
+    },
+    "frontend": {
+      "desired": 1,
+      "ready": 1
+    },
+    "paper-processor": {
+      "desired": 1,
+      "ready": 1
+    },
+    "runner": {
+      "desired": 1,
+      "ready": 1
+    }
+  },
+  "public_checks": {
+    "/": {
+      "status": 200
+    },
+    "/healthz": {
+      "status": 200
+    },
+    "/api/health": {
+      "status": 200
+    },
+    "/api/skills": {
+      "status": 200,
+      "skills_count": 7
+    }
+  }
+}
